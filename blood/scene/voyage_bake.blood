@@ -19,6 +19,8 @@ namespace scene
 priv const VTEX_W: u64 = 3072
 priv const VTEX_H: u64 = 2064
 priv const NOISE: u64 = 512
+/// Texels of the noise tile worked out together. A row's seven lanes are 7 KiB, less than the sun asks for after.
+priv const NOISE_RUN: u64 = 256
 priv fn knot(seed: u32, x: u32, y: u32, period: u32) -> f32 { chance(seed.wrapping_add((y % period) * 7919u32 + x % period).wrapping_mul(2246822519u32)) }
 
 /// The corners of the cell one noise was last read in. Texels side by side mostly fall in the same cell or the next,
@@ -57,16 +59,47 @@ priv fn noise(mut held: Held, seed: u32, x: f32, y: f32, period: u32) -> f32 {
     top + (low - top) * sy
 }
 
-priv fn layered(mut held: [Held], seed: u32, x: f32, y: f32, first: u32) -> f32 {
-    let sum: f32 = 0.0
+/// A sum of five noises for each texel at (xs, ys), one octave after another, so that a cell's corners stay at hand
+/// while the run of texels stays in it.
+priv fn layered(mut sum: [f32], seed: u32, xs: [f32], ys: [f32], first: u32) {
     let part: f32 = 0.5
     let period = first
+    for i in 0..NOISE_RUN { sum[i] = 0.0 }
     for o in 0..5u32 {
-        sum += part * noise(mut held[o.to_u64()], seed.wrapping_add(o * 101), x, y, period)
+        let own = seed.wrapping_add(o * 101)
+        // `noise` again, with the cell's corners in locals: handing a `Held` to it for every texel costs far more.
+        let hx = std.u32.MAX
+        let hy = std.u32.MAX
+        let a: f32 = 0.0
+        let b: f32 = 0.0
+        let c: f32 = 0.0
+        let d: f32 = 0.0
+        for i in 0..NOISE_RUN {
+            let px = xs[i] * period.to_f32()
+            let py = ys[i] * period.to_f32()
+            let ix = px.to_u32()
+            let iy = py.to_u32()
+            let fx = px - ix.to_f32()
+            let fy = py - iy.to_f32()
+            let sx = fx * fx * (3.0 - 2.0 * fx)
+            let sy = fy * fy * (3.0 - 2.0 * fy)
+            if ix != hx || iy != hy {
+                let next = iy == hy && ix == hx.wrapping_add(1u32)
+                a = if next { b } else { knot(own, ix, iy, period) }
+                c = if next { d } else { knot(own, ix, iy + 1, period) }
+                b = knot(own, ix + 1, iy, period)
+                d = knot(own, ix + 1, iy + 1, period)
+                hx = ix
+                hy = iy
+            }
+            let top = a + (b - a) * sx
+            let low = c + (d - c) * sx
+            sum[i] += part * (top + (low - top) * sy)
+        }
         part *= 0.5
         period *= 2
     }
-    sum / 0.96875
+    for i in 0..NOISE_RUN { sum[i] /= 0.96875 }
 }
 
 priv fn byte(v: f32) -> u8 { (std.num.clamp(v, 0.0, 1.0) * 255.0).to_u32().to_u8() }
@@ -104,24 +137,40 @@ priv fn put(mut rgba: [u8], x: u64, y: u64, r: f32, g: f32, b: f32, a: f32) {
 /// R noise, G craters (half is level), B the noise drawn out by two more of itself, A grain.
 priv fn noise_tile(seed: u32) -> Vec<u8> {
     let t = Vec.with_capacity<u8>(NOISE * NOISE * 4)
-    // No texel is in cell MAX, so the first read of each makes its knots. Five octaves for each of the five sums.
+    let us = Vec.filled<f32>(NOISE_RUN, 0.0)
+    let vs = Vec.filled<f32>(NOISE_RUN, 0.0)
+    let a = Vec.filled<f32>(NOISE_RUN, 0.0)
+    let qx = Vec.filled<f32>(NOISE_RUN, 0.0)
+    let qy = Vec.filled<f32>(NOISE_RUN, 0.0)
+    let warped = Vec.filled<f32>(NOISE_RUN, 0.0)
+    let fine = Vec.filled<f32>(NOISE_RUN, 0.0)
     let none = Held { ix: std.u32.MAX, iy: std.u32.MAX, a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
-    let sums = Vec.filled<Held>(25, none)
     let coarse = none
     let close = none
     for y in 0..NOISE {
         let v = y.to_f32() / 512.0
-        for x in 0..NOISE {
-            let u = x.to_f32() / 512.0
-            let a = layered(mut sums.items.slice_mut(0, 5), seed, u, v, 8u32)
-            let qx = layered(mut sums.items.slice_mut(5, 10), seed.wrapping_add(977u32), u, v, 4u32) - 0.5
-            let qy = layered(mut sums.items.slice_mut(10, 15), seed.wrapping_add(1931u32), u, v, 4u32) - 0.5
-            let warped = layered(mut sums.items.slice_mut(15, 20), seed.wrapping_add(2953u32), u + qx * 0.35 + 1.0, v + qy * 0.35 + 1.0, 6u32)
-            let fine = layered(mut sums.items.slice_mut(20, 25), seed.wrapping_add(3571u32), u, v, 32u32)
-            t.push(byte((a - 0.5) * 1.35 + 0.5))
-            t.push(byte((fine - 0.5) * 1.8 + 0.5))
-            t.push(byte((warped - 0.5) * 1.5 + 0.5))
-            t.push(byte((noise(mut close, seed.wrapping_add(41u32), u, v, 256u32) + noise(mut coarse, seed.wrapping_add(43u32), u, v, 128u32)) * 0.5))
+        for run in 0..NOISE / NOISE_RUN {
+            for i in 0..NOISE_RUN {
+                us[i] = (run * NOISE_RUN + i).to_f32() / 512.0
+                vs[i] = v
+            }
+            layered(mut a.items.slice_mut(0, NOISE_RUN), seed, us.view_of(), vs.view_of(), 8u32)
+            layered(mut qx.items.slice_mut(0, NOISE_RUN), seed.wrapping_add(977u32), us.view_of(), vs.view_of(), 4u32)
+            layered(mut qy.items.slice_mut(0, NOISE_RUN), seed.wrapping_add(1931u32), us.view_of(), vs.view_of(), 4u32)
+            layered(mut fine.items.slice_mut(0, NOISE_RUN), seed.wrapping_add(3571u32), us.view_of(), vs.view_of(), 32u32)
+            // The warped noise is read where the two above push each texel; their lanes now hold those places.
+            for i in 0..NOISE_RUN {
+                qx[i] = us[i] + (qx[i] - 0.5) * 0.35 + 1.0
+                qy[i] = v + (qy[i] - 0.5) * 0.35 + 1.0
+            }
+            layered(mut warped.items.slice_mut(0, NOISE_RUN), seed.wrapping_add(2953u32), qx.view_of(), qy.view_of(), 6u32)
+            for i in 0..NOISE_RUN {
+                let u = us[i]
+                t.push(byte((a[i] - 0.5) * 1.35 + 0.5))
+                t.push(byte((fine[i] - 0.5) * 1.8 + 0.5))
+                t.push(byte((warped[i] - 0.5) * 1.5 + 0.5))
+                t.push(byte((noise(mut close, seed.wrapping_add(41u32), u, v, 256u32) + noise(mut coarse, seed.wrapping_add(43u32), u, v, 128u32)) * 0.5))
+            }
         }
     }
     t
