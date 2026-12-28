@@ -425,6 +425,7 @@ static bool art_key(const Gpu *g, uint32_t kind, uint32_t set, char *path, size_
         || (size_t)snprintf(path, room, "%s.art", g->cache_path) >= room)
         return false;
     key->set = art_splits(kind) ? set : 0; // the strips are read only where there is a file to name: this is asked a frame
+    key->light = set;
     return true;
 }
 

@@ -6,10 +6,12 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -182,22 +184,50 @@ typedef struct KeptHead {
 
 static size_t kept_bytes(const BakedKey *key) { return (size_t)key->w * key->rows * 4; }
 
-// The file, open and at its first byte of art, when it is whole and holds `key`'s art; else -1.
-static int kept_open(const char *path, const BakedKey *key) {
+// The file, open and at its first byte of art, when it is whole and holds `key`'s art; else -1. `light`, if not NULL, takes
+// the light it was written in.
+static int kept_open(const char *path, const BakedKey *key, uint32_t *light) {
     const int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return -1;
     const KeptHead want = { KEPT_MARK, *key };
     KeptHead got;
     struct stat file;
     if (fstat(fd, &file) == 0 && (uint64_t)file.st_size == sizeof(got) + (uint64_t)kept_bytes(key)
-        && read(fd, &got, sizeof(got)) == (ssize_t)sizeof(got) && memcmp(&got, &want, sizeof(got)) == 0) return fd;
+        && read(fd, &got, sizeof(got)) == (ssize_t)sizeof(got)
+        && memcmp(&got, &want, offsetof(KeptHead, key.light)) == 0) {
+        if (light) *light = got.key.light;
+        return fd;
+    }
     close(fd);
     return -1;
 }
 
+// Whether all `size` bytes of the file are in memory. The mapping is only asked about, never read. True when that
+// cannot be told: the file is then read as ever.
+static bool resident(int fd, size_t size) {
+    const long page = sysconf(_SC_PAGESIZE);
+    if (page <= 0) return true;
+    uint8_t *map = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+    if (map == MAP_FAILED) return true;
+    unsigned char in[1024];
+    bool all = true;
+    for (size_t at = 0; all && at < size; at += sizeof(in) * (size_t)page) {
+        const size_t part = size - at < sizeof(in) * (size_t)page ? size - at : sizeof(in) * (size_t)page;
+        if (mincore(map + at, part, in) != 0) break;
+        for (size_t i = 0; all && i < (part + (size_t)page - 1) / (size_t)page; i++) all = in[i] & 1;
+    }
+    munmap(map, size);
+    return all;
+}
+
 bool baked_kept_read(const char *path, const BakedKey *key, uint8_t *to) {
-    const int fd = kept_open(path, key);
+    uint32_t light = 0;
+    const int fd = kept_open(path, key, &light);
     if (fd < 0) return false;
+    if (light != key->light && !resident(fd, sizeof(KeptHead) + kept_bytes(key))) {
+        close(fd);
+        return false;
+    }
     posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
     size_t left = kept_bytes(key);
     while (left) {
@@ -288,7 +318,7 @@ static void kept_write(const char *path, const BakedKey *key, const uint8_t *pac
         close(fd);
         return;
     }
-    const int there = kept_open(path, key);
+    const int there = kept_open(path, key, NULL);
     if (there >= 0) {
         close(there);
         unlink(beside);

@@ -25,9 +25,11 @@ bool baked_change(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to,
 typedef struct BakedKey {
     uint32_t build[3];          // the app's library: another install is another key
     uint32_t kind, set, w, rows; // rows of art, under any the theme fills itself
+    uint32_t light;             // the light it was written in, 0 or 1. The last field: one of another light still matches
 } BakedKey;
 
 // Reads the file at `path` straight into `to` (`w * rows * 4` bytes). False: unpack instead; `to` may be partly written.
+// A file written in the other light than `key`'s is read only if it is all in memory: from flash, unpacking is quicker.
 bool baked_kept_read(const char *path, const BakedKey *key, uint8_t *to);
 // Has the file at `path` hold this art, on a thread of its own, once it has stayed wanted for a few seconds. NULL
 // `packed`, or art over the limit: has the file removed. `packed` must outlive the process. A later call takes over.
