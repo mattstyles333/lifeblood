@@ -49,7 +49,8 @@ internal class Felt(private val context: Context, private val model: HomeViewMod
         val left = departed(s)
         // One buzz: the day's clear stands for a request that left, and the owner's last answer has had its own.
         val cleared = cleared(s)
-        if (quiet(context)) return
+        // Asked only when there is something to say: most reads have nothing.
+        if (!(cleared || left || finished) || quiet(context)) return
         when {
             cleared -> FolioBuzz.serviceClear(context)
             left -> FolioBuzz.tear(context)

@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.folio.launcher.gym.*
+import com.folio.launcher.quiet.quiet
 import com.folio.launcher.ui.*
 import kotlinx.coroutines.delay
 
@@ -90,6 +91,7 @@ private fun RepeatKey(symbol: String, label: String, enabled: Boolean, step: () 
 @Composable
 internal fun GymRest(until: Long, duration: Int, visible: Boolean, skip: () -> Unit) {
     val feedback = LocalHapticFeedback.current
+    val context = LocalContext.current
     var left by remember(until) { mutableLongStateOf(until - System.currentTimeMillis()) }
     LaunchedEffect(until, visible) {
         if (!visible) return@LaunchedEffect
@@ -99,7 +101,7 @@ internal fun GymRest(until: Long, duration: Int, visible: Boolean, skip: () -> U
             delay(minOf(1000L, left))
             left = until - System.currentTimeMillis()
         }
-        if (running) feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (running && !quiet(context)) feedback.performHapticFeedback(HapticFeedbackType.LongPress)
         skip()
     }
     val seconds = (left.coerceAtLeast(0) + 999) / 1000
