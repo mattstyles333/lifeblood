@@ -88,8 +88,15 @@ object Scene {
     /**
      * The screen saver's still, drawn by a scene of its own into [pixels] (direct, width * height RGBA). Takes a moment:
      * not on the main thread. False when it could not be drawn. Registered on its own, as [kind] is.
+     * [cache] is the file the stills' pipelines are kept in, never Home's (see [cache]).
      */
-    @JvmStatic external fun still(values: FloatArray, width: Int, height: Int, pixels: java.nio.ByteBuffer): Boolean
+    @JvmStatic external fun still(
+        values: FloatArray,
+        width: Int,
+        height: Int,
+        pixels: java.nio.ByteBuffer,
+        cache: String,
+    ): Boolean
 
     /** The last picture's width in the high half and height in the low half. */
     @JvmStatic external fun size(scene: Long): Long

@@ -8,6 +8,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -33,6 +34,7 @@ import com.folio.launcher.FolioApp
 import com.folio.launcher.face.Face
 import com.folio.launcher.handover.Handover
 import com.folio.launcher.quiet.bedsideShowing
+import java.io.File
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.time.LocalDate
@@ -150,6 +152,10 @@ private const val LEADING = 1.6f
 
 /** The look's own faces: the words' and the numerals'. */
 private class Faces(val words: Typeface?, val numerals: Typeface?)
+
+/** In the `bedside` preferences: a still is being drawn, and the install its pipeline cache is from. */
+private const val DRAWING = "drawing"
+private const val BUILD = "cache_build"
 
 private class BedsideFace(context: Context, private val whole: Boolean) : View(context) {
     private var thread: HandlerThread? = null
@@ -282,20 +288,41 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
             look.scene.toFloat(), at.clock[0], at.clock[1], at.clock[2], at.clock[3], digits.toFloat(),
             if (pet == Pet.OFF) -1f else pet.kind.toFloat(), at.feet, at.tall, at.x,
         )
-        prefs.edit(commit = true) { putInt(deaths, before + 1) }
+        val cache = pipelines(prefs)
+        prefs.edit(commit = true) { putInt(deaths, before + 1).putBoolean(DRAWING, true) }
         val made = runCatching {
             System.loadLibrary("next")
             val pixels = ByteBuffer.allocateDirect(w * h * 4)
-            if (!Scene.still(values, w, h, pixels)) return@runCatching null
+            if (!Scene.still(values, w, h, pixels, cache.path)) return@runCatching null
             Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(pixels) }
         }
-        prefs.edit(commit = true) { putInt(deaths, 0) }
+        prefs.edit(commit = true) { putInt(deaths, 0).putBoolean(DRAWING, false) }
         return made.getOrElse { if (it is LinkageError || it is Exception || it is OutOfMemoryError) null else throw it }
-            .also { if (it == null) failed += look }
+            .also {
+                if (it == null) {
+                    failed += look
+                    cache.delete()
+                }
+            }
             ?.also {
                 drawn = it
                 drawnFrom = from
             }
+    }
+
+    /**
+     * The stills' own pipeline cache, apart from Home's: without it every minute compiles the look's shaders again.
+     * It goes after a death while drawing (damaged data can crash a driver that the checksum passes) and after a new
+     * install. The scene checks it against the GPU and driver, and bounds its size.
+     */
+    private fun pipelines(prefs: SharedPreferences): File {
+        val file = File(context.cacheDir, "bedside.pipelines")
+        val build = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        if (prefs.getBoolean(DRAWING, false) || prefs.getLong(BUILD, 0) != build) {
+            file.delete()
+            prefs.edit(commit = true) { putBoolean(DRAWING, false).putLong(BUILD, build) }
+        }
+        return file
     }
 
     /** `0xHHMM` as four 4-bit digits, 0xF in an empty place: `OpagentStage.digits`. */
