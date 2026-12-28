@@ -46,14 +46,17 @@ typedef struct StageShader {
 #include "window_spv.h"
 #include "workshop_spv.h"
 
-// The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and the digits atlas it draws the time
-// with. A kind without a row has no scene yet and is never built.
+// The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and, only where they read one, the digits
+// atlas it draws the time with (binding 0 of set 1). A kind without a row has no scene yet and is never built.
 #define DIGITS(name) DIGITS_##name##_PACKED, sizeof(DIGITS_##name##_PACKED), DIGITS_##name##_W, DIGITS_##name##_H
 #define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS(digits), NULL, 0, 0 }
-// The same, for a kind whose texture was baked off the phone and is carried packed (host/baked.h).
-#define BAKED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS(digits), art, sizeof(art), 0 }
-// The same, where the picture lies under `top` rows that the kind fills itself.
-#define UNDER(kind, shaders, digits, art, top) [kind - SCENE_STRAND] = { shaders, DIGITS(digits), art, sizeof(art), top }
+// The same, for a kind whose texture was baked off the phone and is carried packed (host/baked.h). Its figures are in
+// that picture, or made by its shaders.
+#define BAKED(kind, shaders, art) [kind - SCENE_STRAND] = { shaders, NULL, 0, 0, 0, art, sizeof(art), 0 }
+// The same, where the picture is drawn with an atlas as well.
+#define FIGURED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS(digits), art, sizeof(art), 0 }
+// The same as BAKED, where the picture lies under `top` rows that the kind fills itself.
+#define UNDER(kind, shaders, art, top) [kind - SCENE_STRAND] = { shaders, NULL, 0, 0, 0, art, sizeof(art), top }
 
 #pragma clang diagnostic ignored "-Wc23-extensions"
 static const uint8_t CLOCKWORK_ART[] = {
@@ -104,7 +107,7 @@ static const uint8_t WEB_ART[] = {
 
 static const struct {
     const StageShader *shaders;
-    const uint8_t *digits; // packed (tools/baked.py)
+    const uint8_t *digits; // packed (tools/baked.py); NULL: the shaders read no atlas
     size_t digits_size;
     uint32_t digits_w, digits_h;
     const uint8_t *art; // what its texture is loaded from; NULL: the kind makes its own
@@ -117,32 +120,32 @@ static const struct {
     // Voyage's numerals are its own rock; it borrows Cast's atlas for their shapes.
     ROW(SCENE_VOYAGE, SHADERS_VOYAGE, CAST),
     // Clockwork's figures are its own, milled.
-    BAKED(SCENE_CLOCKWORK, SHADERS_CLOCKWORK, CLOCKWORK, CLOCKWORK_ART),
+    FIGURED(SCENE_CLOCKWORK, SHADERS_CLOCKWORK, CLOCKWORK, CLOCKWORK_ART),
     // Inside's figures are its own, in its picture.
-    BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
+    BAKED(SCENE_INSIDE, SHADERS_INSIDE, INSIDE_ART),
     // Window's figures are wiped into its own picture.
-    BAKED(SCENE_WINDOW, SHADERS_WINDOW, CAST, WINDOW_ART),
+    BAKED(SCENE_WINDOW, SHADERS_WINDOW, WINDOW_ART),
     // Black ice's figures are bubbles, placed by its packer.
-    BAKED(SCENE_ICE, SHADERS_ICE, CAST, ICE_ART),
+    BAKED(SCENE_ICE, SHADERS_ICE, ICE_ART),
     // Nixie's figures are wires, drawn from their distances.
-    BAKED(SCENE_NIXIE, SHADERS_NIXIE, NIXIE, NIXIE_ART),
+    FIGURED(SCENE_NIXIE, SHADERS_NIXIE, NIXIE, NIXIE_ART),
     // Candles' figures are candles, in its picture.
-    BAKED(SCENE_CANDLES, SHADERS_CANDLES, CAST, CANDLES_ART),
+    BAKED(SCENE_CANDLES, SHADERS_CANDLES, CANDLES_ART),
     // City's figures are its own districts, in its picture.
-    BAKED(SCENE_CITY, SHADERS_CITY, CAST, CITY_ART),
-    BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
+    BAKED(SCENE_CITY, SHADERS_CITY, CITY_ART),
+    FIGURED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
     // Desert's figures are its own stones, in its picture.
-    BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
+    BAKED(SCENE_DESERT, SHADERS_DESERT, DESERT_ART),
     // The Shore's figures are pressed in its sand, in its picture.
-    BAKED(SCENE_SHORE, SHADERS_SHORE, CAST, SHORE_ART),
+    BAKED(SCENE_SHORE, SHADERS_SHORE, SHORE_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
-    UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
+    UNDER(SCENE_DEEP, SHADERS_DEEP, DEEP_ART, 576),
     // Dew web's figures are its own drops.
-    BAKED(SCENE_WEB, SHADERS_WEB, CAST, WEB_ART),
+    BAKED(SCENE_WEB, SHADERS_WEB, WEB_ART),
     // Filings' figures are its own, grain by grain, in its picture.
-    BAKED(SCENE_FILINGS, SHADERS_FILINGS, CAST, FILINGS_ART),
+    BAKED(SCENE_FILINGS, SHADERS_FILINGS, FILINGS_ART),
     // Honeycomb's figures are its own cells of honey, in its picture.
-    BAKED(SCENE_HIVE, SHADERS_HIVE, CAST, HIVE_ART),
+    BAKED(SCENE_HIVE, SHADERS_HIVE, HIVE_ART),
 };
 
 // A kind may have a quiet variant: its first pipeline with fragment constant 0 (`QUIET`) set, kept in the pass after the
@@ -260,6 +263,7 @@ static void bind_texture(Gpu *g, VkDescriptorSet set, uint32_t at, VkImageView v
     g->UpdateDescriptorSets(g->device, 1, &write, 0, NULL);
 }
 
+// The atlas and the baked texture, one after the other in the staging memory. No atlas takes no room.
 static void stage_extents(uint32_t kind, const StagePlan *plan, VkExtent2D extents[2], VkDeviceSize offsets[2]) {
     extents[0] = (VkExtent2D){ KINDS[kind - SCENE_STRAND].digits_w, KINDS[kind - SCENE_STRAND].digits_h };
     extents[1] = (VkExtent2D){ plan->tex_w ? plan->tex_w : 1, plan->tex_h ? plan->tex_h : 1 };
@@ -416,10 +420,12 @@ static bool art_splits(uint32_t kind) {
 static bool art_key(const Gpu *g, uint32_t kind, uint32_t set, char *path, size_t room, BakedKey *key) {
     const StagePlan *plan = &g->stages[kind - SCENE_STRAND].plan;
     const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
-    *key = (BakedKey){ .kind = kind, .set = art_splits(kind) ? set : 0, .w = plan->tex_w,
-        .rows = plan->tex_h > top ? plan->tex_h - top : 0 };
-    return g->cache_path && g->cache_path[0] && gpu_build(key->build)
-        && (size_t)snprintf(path, room, "%s.art", g->cache_path) < room;
+    *key = (BakedKey){ .kind = kind, .w = plan->tex_w, .rows = plan->tex_h > top ? plan->tex_h - top : 0 };
+    if (!g->cache_path || !g->cache_path[0] || !gpu_build(key->build)
+        || (size_t)snprintf(path, room, "%s.art", g->cache_path) >= room)
+        return false;
+    key->set = art_splits(kind) ? set : 0; // the strips are read only where there is a file to name: this is asked a frame
+    return true;
 }
 
 void stage_keep(Gpu *g, uint32_t kind) {
@@ -471,8 +477,9 @@ static bool stage_bake(Gpu *g, uint32_t kind, bool yields) {
         if (!gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &s->staging)) return false;
     }
     uint8_t *to = s->staging.mapped;
-    if (!s->strips && !digits_load(KINDS[kind - SCENE_STRAND].digits, KINDS[kind - SCENE_STRAND].digits_size, to,
-            extents[0].width, extents[0].height))
+    if (!s->strips && KINDS[kind - SCENE_STRAND].digits
+        && !digits_load(KINDS[kind - SCENE_STRAND].digits, KINDS[kind - SCENE_STRAND].digits_size, to, extents[0].width,
+            extents[0].height))
         return false;
     const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
     if (KINDS[kind - SCENE_STRAND].art) { // its strips cover the picture, under the rows the kind fills itself
@@ -508,11 +515,13 @@ static bool stage_upload(Gpu *g, uint32_t kind) {
     VkDeviceSize offsets[2];
     stage_extents(kind, &s->plan, extents, offsets);
     const VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    bool ok = gpu_image(g, extents[0], VK_FORMAT_R8_UNORM, VK_SAMPLE_COUNT_1_BIT, usage, VK_IMAGE_ASPECT_COLOR_BIT, &s->digits)
+    const uint32_t first = KINDS[kind - SCENE_STRAND].digits ? 0 : 1; // without an atlas only the baked texture is made
+    bool ok = (first || gpu_image(g, extents[0], VK_FORMAT_R8_UNORM, VK_SAMPLE_COUNT_1_BIT, usage,
+            VK_IMAGE_ASPECT_COLOR_BIT, &s->digits))
         && gpu_image(g, extents[1], VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, usage, VK_IMAGE_ASPECT_COLOR_BIT,
             &s->baked);
     const Image *const images[2] = { &s->digits, &s->baked };
-    ok = ok && upload(g, &s->staging, 2, images, extents, offsets);
+    ok = ok && upload(g, &s->staging, 2 - first, images + first, extents + first, offsets + first);
     gpu_buffer_close(g, &s->staging);
     s->baked_whole = false;
     s->strips = 0;
@@ -525,7 +534,8 @@ static bool stage_upload(Gpu *g, uint32_t kind) {
     }
     const Texture *half = &g->targets.halves[kind - SCENE_STRAND];
     for (uint32_t i = 0; i < 2; i++) {
-        bind_texture(g, s->sets[i], 0, s->digits.view);
+        // No shader of a kind without an atlas reads binding 0: the baked texture stands in there too.
+        bind_texture(g, s->sets[i], 0, first ? s->baked.view : s->digits.view);
         bind_texture(g, s->sets[i], 1, s->baked.view);
         // Until there is a half size picture, the baked texture stands in.
         bind_texture(g, s->sets[i], 2, i == 1 && half->framebuffer ? half->image.view : s->baked.view);
