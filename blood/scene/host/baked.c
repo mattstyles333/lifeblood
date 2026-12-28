@@ -297,6 +297,12 @@ static bool kept_fill(int fd, const BakedKey *key, const uint8_t *packed, size_t
     return rows == key->rows;
 }
 
+// Whether the flash `fd` is on has `need` bytes free for us.
+static bool has_room(int fd, uint64_t need) {
+    struct statvfs room;
+    return fstatvfs(fd, &room) == 0 && (uint64_t)room.f_bavail * room.f_frsize >= need;
+}
+
 // Written beside the file and moved over it once it is on flash, so the file is never half written. The lock on the one
 // beside keeps two processes from writing it at once.
 static void kept_write(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, uint32_t turn) {
@@ -325,12 +331,11 @@ static void kept_write(const char *path, const BakedKey *key, const uint8_t *pac
         close(fd);
         return;
     }
-    // Never two on flash. Another's goes at once; one that holds this art only when there is room, counting its own.
+    // Never two on flash. Another's goes at once; one that holds this art stays when space is already known to be low.
+    // Room for the new one is asked once the old is gone: an open reader can keep its blocks from coming free.
     if (!holds) unlink(path);
-    struct statvfs room;
-    const bool ok = ftruncate(fd, 0) == 0 && fstatvfs(fd, &room) == 0
-        && (uint64_t)room.f_bavail * room.f_frsize >= KEPT_ROOM + (holds ? 0 : kept_bytes(key))
-        && (!holds || unlink(path) == 0) && kept_fill(fd, key, packed, size, turn) && fsync(fd) == 0;
+    const bool ok = ftruncate(fd, 0) == 0 && (!holds || (has_room(fd, KEPT_ROOM) && unlink(path) == 0))
+        && has_room(fd, KEPT_ROOM + kept_bytes(key)) && kept_fill(fd, key, packed, size, turn) && fsync(fd) == 0;
     if (!ok || rename(beside, path) != 0) unlink(beside);
     close(fd);
 }
