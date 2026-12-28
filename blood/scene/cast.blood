@@ -112,14 +112,9 @@ fn cast_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
 
 /// Unpacks `cast_data.blood` into the texture. If it can't, the texture stays clear and the digits aren't seen.
 fn cast_bake(seed: u32, mut rgba: [u8]) {
-    let packed = Vec.with_capacity<u8>(CAST_PACKED + 8)
-    for i in 0..(CAST_PACKED + 7) / 8 {
-        let word = cast_word(i)
-        for b in 0..8u64 {
-            if packed.len() < CAST_PACKED { packed.push(((word >> (8 * b)) & 0xff).to_u8()) }
-        }
-    }
-    let raw = try { std.compress.deflate.inflate_raw(packed.view_of(), CAST_RAW)? } catch {
+    let packed = std.bytes.Bytes.with_capacity(CAST_PACKED + 8)
+    for i in 0..(CAST_PACKED + 7) / 8 { packed.push_u64_le(cast_word(i)) }
+    let raw = try { std.compress.deflate.inflate_raw(packed.view_of()[0..CAST_PACKED], CAST_RAW)? } catch {
         _ => []
     }
     if raw.len() != CAST_RAW || rgba.len() < CAST_TEX_W * CAST_TEX_H * 4 { return }
@@ -129,14 +124,7 @@ fn cast_bake(seed: u32, mut rgba: [u8]) {
         let w: u64 = if part == 0 { 448 } else { 224 }
         let h: u64 = if part == 0 { 560 } else { 280 }
         let from: u64 = if part == 0 { 0 } else { CAST_FIELDS }
-        for i in 0..4 * 11 * h {
-            let at = from + i * w
-            let last = 0u8
-            for k in at..at + w {
-                last = last.wrapping_add(raw[k])
-                raw[k] = last
-            }
-        }
+        for i in 0..4 * 11 * h { cast_sum(mut raw, from + i * w, w) }
         for s in 0..11u64 {
             let x0 = if part == 0 { (s % 6) * w } else { s * w }
             let y0: u64 = if part == 0 { (s / 6) * h } else { 1120 }
@@ -150,6 +138,24 @@ fn cast_bake(seed: u32, mut rgba: [u8]) {
         }
     }
     cast_soften(raw.view_of(), mut rgba)
+}
+
+/// Turns the steps of one row, `w` bytes from `at`, back into its bytes: each is the wrapping sum of those up to it.
+/// Sixteen at a time; `w` is a multiple of sixteen.
+fn cast_sum(mut raw: [u8], at: u64, w: u64) {
+    let none = std.simd.u8x16.splat(0)
+    let top = std.simd.u8x16.splat(15)
+    let last = none
+    for n in 0..w / 16 {
+        let v = std.simd.u8x16.load_slice(raw, at + n * 16)
+        v = std.simd.u8x16.wrapping_add(v, std.simd.u8x16.alignr(none, v, 15))
+        v = std.simd.u8x16.wrapping_add(v, std.simd.u8x16.alignr(none, v, 14))
+        v = std.simd.u8x16.wrapping_add(v, std.simd.u8x16.alignr(none, v, 12))
+        v = std.simd.u8x16.wrapping_add(v, std.simd.u8x16.alignr(none, v, 8))
+        v = std.simd.u8x16.wrapping_add(v, last)
+        std.simd.u8x16.store_slice(v, mut raw, at + n * 16)
+        last = std.simd.u8x16.swizzle(v, top)
+    }
 }
 
 /// One row of four planes, a byte of each a pixel.
@@ -166,6 +172,13 @@ fn cast_weave(r: [u8], g: [u8], b: [u8], a: [u8], mut to: [u8]) {
 /// Where the fields' planes start in the unpacked bytes, after the four of the lights.
 priv const CAST_FIELDS: u64 = 4 * 11 * 448 * 560
 
+/// The sum of eight bytes.
+fn cast_eight(row: [u8]) -> u32 {
+    let sum = 0u32
+    for i in 0..8u64 { sum = sum.wrapping_add(row[i].to_u32()) }
+    sum
+}
+
 /// The soft copy the sunk digits are drawn from: red its light, green the air inside, blue the outline; blurred.
 /// `raw` is the unpacked planes.
 fn cast_soften(raw: [u8], mut rgba: [u8]) {
@@ -176,10 +189,9 @@ fn cast_soften(raw: [u8], mut rgba: [u8]) {
             for x in 0..56u64 {
                 let light = 0u32
                 for j in 0..8u64 {
-                    for i in 0..8u64 {
-                        let p = (s * 560 + y * 8 + j) * 448 + x * 8 + i
-                        light += raw[p].to_u32() + raw[p + 2 * 11 * 560 * 448].to_u32()
-                    }
+                    let p = (s * 560 + y * 8 + j) * 448 + x * 8
+                    let q = p + 2 * 11 * 560 * 448
+                    light += cast_eight(raw[p..p + 8]) + cast_eight(raw[q..q + 8])
                 }
                 let air = 0u32
                 let ink = 0u32
@@ -199,14 +211,7 @@ fn cast_soften(raw: [u8], mut rgba: [u8]) {
         }
         for pass in 0..4u64 {
             let step: u64 = if pass % 2 == 0 { 3 } else { 56 * 3 }
-            for i in 0..small.len() {
-                let sum = 0u32
-                for n in 0..5u64 {
-                    let at = i + n * step
-                    if at >= 2 * step && at - 2 * step < small.len() { sum += small[at - 2 * step] }
-                }
-                next[i] = sum / 5
-            }
+            cast_blur(small[..], mut next[..], step)
             for i in 0..small.len() { small[i] = next[i] }
         }
         for y in 0..70u64 {
@@ -220,6 +225,30 @@ fn cast_soften(raw: [u8], mut rgba: [u8]) {
             }
         }
     }
+}
+
+/// Each value of `to` is a fifth of the sum of five of `from`, `step` apart and centred on it. The picture is blurred
+/// as one flat run: a tap past either end of it counts nothing, one past the end of a row reads the next row.
+fn cast_blur(from: [u32], mut to: [u32], step: u64) {
+    let len = from.len()
+    let mid = len - 4 * step
+    cast_mean(from[..mid], from[step..step + mid], from[2 * step..2 * step + mid], from[3 * step..3 * step + mid],
+        from[4 * step..], mut to[2 * step..2 * step + mid])
+    // The two ends, tap by tap.
+    for j in 0..4 * step {
+        let i = if j < 2 * step { j } else { mid + j }
+        let sum = 0u32
+        for n in 0..5u64 {
+            let at = i + n * step
+            if at >= 2 * step && at - 2 * step < len { sum += from[at - 2 * step] }
+        }
+        to[i] = sum / 5
+    }
+}
+
+/// The inside of `cast_blur`, where all five taps are there. Bytes: the sums can't overflow.
+fn cast_mean(a: [u32], b: [u32], c: [u32], d: [u32], e: [u32], mut to: [u32]) {
+    for i in 0..to.len() { to[i] = a[i].wrapping_add(b[i]).wrapping_add(c[i]).wrapping_add(d[i]).wrapping_add(e[i]) / 5 }
 }
 
 fn cast_digit(digits: u32, i: u64) -> u32 { (digits >> (12u32 - 4u32 * i.to_u32())) & 15u32 }
