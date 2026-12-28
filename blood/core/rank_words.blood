@@ -2,13 +2,34 @@ namespace core
 
 priv struct Everyday { words: str, packages: str }
 
+/// One name in a row of `EVERYDAY`: `packages[from..to]` of row `row`.
+@derive(Copy) priv struct Listed { row: u64, from: u64, to: u64 }
+
+/// Every package name in the table, in its order. Made once for a list of apps and dropped with it built: each
+/// app is then compared by length first, not searched for in all the rows' text.
+priv fn listed() -> Vec<Listed> {
+    let out = Vec.with_capacity(192)
+    for row in 0..EVERYDAY.len() {
+        let packages = EVERYDAY[row].packages
+        let from: u64 = 0
+        for at in 0..packages.len() {
+            if packages.byte(at) == ' ' {
+                out.push(Listed { row, from, to: at })
+                from = at + 1
+            }
+        }
+        out.push(Listed { row, from, to: packages.len() })
+    }
+    out
+}
+
 /// Everyday words for the app `package`, so `browser` finds Chrome and `bank` finds Monzo, with its maker's
 /// name (`google maps` is labelled just `Maps`).
-priv fn everyday_words(package: str) -> Vec<str> {
+priv fn everyday_words(package: str, names: Vec<Listed>) -> Vec<str> {
     let out: Vec<str> = []
-    for row in EVERYDAY {
-        if !lists(row.packages, package) { continue }
-        for word in row.words.split(" ") {
+    for name in names {
+        if name.to - name.from != package.len() || EVERYDAY[name.row].packages[name.from..name.to] != package { continue }
+        for word in EVERYDAY[name.row].words.split(" ") {
             if !out.contains(word) { out.push(word.clone()) }
         }
     }
@@ -20,18 +41,6 @@ priv fn everyday_words(package: str) -> Vec<str> {
         out.push("microsoft")
     }
     out
-}
-
-/// `packages`, split by single spaces, has `package`.
-priv fn lists(packages: str, package: str) -> bool {
-    let at: u64 = 0
-    while (try packages.find_from(package, at)) is .Ok(from) {
-        let end = from + package.len()
-        let whole = (from == 0 || packages.byte(from - 1) == ' ') && (end == packages.len() || packages.byte(end) == ' ')
-        if whole { return package.len() > 0 }
-        at = from + 1
-    }
-    false
 }
 
 /// The same table as `AppWords.kt`. Single lowercase words, and only ones the app's own name doesn't have.

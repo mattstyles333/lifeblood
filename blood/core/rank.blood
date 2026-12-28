@@ -71,11 +71,12 @@ pub fn Index.of(apps: Vec<App>) -> Index {
         units: [], words: [], rows: Vec.with_capacity(apps.len()), keys: Map.new(), most_words: 0,
         pick_units: [], picks: [],
     }
-    for app in apps { index.add(app) }
+    let names = if apps.is_empty() { [] } else { listed() }
+    for app in apps { index.add(app, names) }
     index
 }
 
-priv fn Index.add(mut index: Index, app: App) {
+priv fn Index.add(mut index: Index, app: App, names: Vec<Listed>) {
     let start = index.units.len()
     push_folded(mut index.units, app.label, false)
     let text = Span { from: start, to: index.units.len() }
@@ -98,7 +99,7 @@ priv fn Index.add(mut index: Index, app: App) {
     }
     let acronym = Span { from: compact.to, to: index.units.len() }
 
-    for word in everyday_words(app.key[0..app.key.find("/") ?? app.key.len()]) {
+    for word in everyday_words(app.key[0..app.key.find("/") ?? app.key.len()], names) {
         let from = index.units.len()
         push_folded(mut index.units, word, false)
         index.words.push(Span { from, to: index.units.len() })
