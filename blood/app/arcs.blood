@@ -308,12 +308,10 @@ pub enum Grab {
     Turn { turn: f32, angle: f32, span: f32 }
     /// Runs through the letters along the outer rim.
     Rim { letter: u64, angle: f32 }
-    /// Draws an app out of the wheel, away from the corner, to hide it.
-    Out
 }
 
-/// What a drag from `(x, y)` that has gone `(dx, dy)` means: along an arc it turns, out from an icon it draws that
-/// app out. Anything else is the sheet's, so a pull toward the corner or above the wheel still closes.
+/// What a drag from `(x, y)` that has gone `(dx, dy)` means: along an arc it turns, along the rim it runs the letters.
+/// Anything else is the sheet's, so a pull toward the corner or above the wheel still closes.
 priv fn kind(c: next.Ctx, x: f32, y: f32, dx: f32, dy: f32, on_app: bool) -> u64 {
     let (rho, _) = polar(c, x, y)
     if rho < 1.0 { return 0 }
@@ -323,7 +321,6 @@ priv fn kind(c: next.Ctx, x: f32, y: f32, dx: f32, dy: f32, on_app: bool) -> u64
     let along = std.f32.abs(e * dx - d * dy) / rho
     let out = (-d * dx - e * dy) / rho
     let s = scale(c)
-    if on_app && out > std.f32.abs(along) { return 3 }
     // Low on the left an arc stands nearly upright: a pull straight down there, off any app, is still the sheet's.
     let (_, angle) = polar(c, x, y)
     if !on_app && angle < 0.75 && dy > 2.0 * std.f32.abs(dx) { return 0 }
@@ -363,13 +360,7 @@ pub fn drag(mut s: next.apps.State, c: next.Ctx, t: next.Touch, mut out: next.Ou
         s.flick = .None
         s.grab = if what == 1 { .Turn { turn: s.turn, angle, span: span_at(c, rho) } }
             else if what == 2 { .Rim { letter: letter_of(c, built(s, c)).unwrap_or(0), angle } }
-            else if what == 3 { .Out }
             else { .None }
-        if what == 3 {
-            if under(s, c, t.id) is .Some((at, app)) {
-                s.swipe = .Some(next.apps.Swipe { key: app.key.clone(), label: app.label.clone(), dx: 0.0, at })
-            }
-        }
     }
     let (_, now) = polar(c, t.x + t.dx, t.y + t.dy)
     let was = std.f32.floor(s.turn + 0.5)
@@ -384,27 +375,18 @@ pub fn drag(mut s: next.apps.State, c: next.Ctx, t: next.Touch, mut out: next.Ou
             s.rim = .Some(to)
             s.turn = (letter_place(c, to) / per(c)).to_f32()
         }
-        .Out => {
-            if s.swipe is .Some(w) {
-                s.out_x = t.dx
-                s.out_y = t.dy
-                s.swipe = .Some(next.apps.Swipe { key: w.key.clone(), label: w.label.clone(), dx: 0.0, at: w.at })
-            }
-        }
         .None => ()
     }
-    if !(s.grab is .Rim | .None | .Out) && std.f32.floor(s.turn + 0.5) != was { out.send(.Buzz { kind: "tick" }) }
+    if !(s.grab is .Rim | .None) && std.f32.floor(s.turn + 0.5) != was { out.send(.Buzz { kind: "tick" }) }
 }
 
 /// The angle along the rim that steps one letter.
 const RIM_STEP: f32 = 0.055
 /// A turn slower than this, in pages a second, is no flick.
 const FLICK: f32 = 0.7
-/// How far a finger draws an app out to hide it.
-const OUT_FAR: f32 = 56.0
 
 /// The finger left the wheel: it runs on with its speed, slows and settles on a page.
-pub fn release(mut s: next.apps.State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+pub fn release(mut s: next.apps.State, c: next.Ctx, t: next.Touch) {
     let grab = std.mem.replace(mut s.grab, .None)
     s.rim = .None
     match grab {
@@ -433,21 +415,6 @@ pub fn release(mut s: next.apps.State, c: next.Ctx, t: next.Touch, mut out: next
             settle(mut s, c, rest, speed)
         }
         .Rim { letter: _, angle: _ } => { s.turn = std.f32.floor(s.turn + 0.5) }
-        .Out => {
-            if std.mem.replace(mut s.swipe, .None) is .Some(w) {
-                let (rho, _) = polar(c, t.x, t.y)
-                let o = centre(c)
-                let went = if rho < 1.0 { 0.0 } else { (-(o.x - t.x) * t.dx - (o.y - t.y) * t.dy) / rho }
-                let fast = if rho < 1.0 { 0.0 } else { (-(o.x - t.x) * t.vx - (o.y - t.y) * t.vy) / rho }
-                if t.phase is .End && (went >= OUT_FAR || went > 24.0 && fast > next.gesture.HIDE_FAST) {
-                    out.send(.Hide { key: w.key.clone() })
-                    s.gone = .Some(w)
-                }
-            }
-            s.out_x = 0.0
-            s.out_y = 0.0
-            next.apps.redraw(mut out)
-        }
         .None => ()
     }
 }
@@ -557,13 +524,10 @@ priv fn place<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ri
         let wide = wide_of(c, a)
         let x = o.x - a.r * std.f32.cos(angle) - wide * 0.5
         let y = o.y - a.r * std.f32.sin(angle) - a.icon * 0.5 - top
-        let dx: f32 = 0.0
-        let dy: f32 = 0.0
-        if s.swipe is .Some(q) { if q.at == at && q.key == app.key { dx = s.out_x; dy = s.out_y } }
         let id = wheel.index(at).child(app.key)
         // Out of view it is out of reach too.
-        next.home.move_to(mut w, id, .X, if seen > 0.0 { x + dx } else { -2000.0 })
-        next.home.move_to(mut w, id, .Y, y + dy + ride + lags[r])
+        next.home.move_to(mut w, id, .X, if seen > 0.0 { x } else { -2000.0 })
+        next.home.move_to(mut w, id, .Y, y + ride + lags[r])
         next.home.move_to(mut w, id, .Alpha, seen)
     }
     // The letter, while the wheel is run through or the rim is under the finger.

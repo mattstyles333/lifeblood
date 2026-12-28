@@ -1,13 +1,13 @@
 /// The row of apps at the bottom of the home page, on top of the app sheet, so that it turns into the sheet's top as the
-/// sheet rises. Tap launches, hold pins, a held drag reorders, a swipe right hides. Under the icons is the way into
-/// Search, and held, into Ask.
+/// sheet rises. Tap launches, hold pins, a held drag reorders. Under the icons is the way into Search, and held, into
+/// Ask.
 namespace next.dock
 
 @derive(Copy)
 pub enum Msg { Launch { app: ui.Id }, All, Search, Speak, Undo, Keep }
 
 /// The icon a finger has: which app, the place it came from and how far it has gone.
-pub struct Drag { pub key: str = "", pub label: str = "", pub from: u64 = 0, pub dx: f32 = 0.0, pub held: bool = false }
+pub struct Drag { pub key: str = "", pub from: u64 = 0, pub dx: f32 = 0.0 }
 
 /// A new order that was asked for, shown until the shell's own arrives.
 pub struct Moved { pub was: Vec<str> = [], pub from: u64 = 0, pub to: u64 = 0 }
@@ -15,7 +15,7 @@ pub struct Moved { pub was: Vec<str> = [], pub from: u64 = 0, pub to: u64 = 0 }
 pub struct State {
     pub drag: Option<Drag> = .None
     pub moved: Option<Moved> = .None
-    pub gone: Option<next.apps.Swipe> = .None
+    pub gone: Option<next.apps.Hidden> = .None
     pub launched_ns: u64 = 0
 }
 
@@ -107,13 +107,11 @@ priv fn slot(s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64) {
     let home = SIDE + i.to_f32() * each
     let at = home
     let lifted = false
-    let gone = 0.0
     if s.drag is .Some(d) {
         if d.key == entry.key && d.from == i {
-            lifted = d.held
-            at = home + if d.held { d.dx } else { std.num.max<f32>(0.0, d.dx) }
-            if !d.held { gone = std.num.clamp(d.dx / each, 0.0, 0.85) }
-        } else if d.held {
+            lifted = true
+            at = home + d.dx
+        } else {
             at = SIDE + place(i, d.from, target(c, d)).to_f32() * each
         }
     } else if s.moved is .Some(m) {
@@ -124,7 +122,7 @@ priv fn slot(s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64) {
             let following = if s.drag is .Some(d) { d.from == i && d.key == entry.key } else { false }
             let x = v.spring("x", at, if following { next.apps.FOLLOW } else { c.look.r#move })
             let up = v.spring("lift", if lifted { 1.0 } else { 0.0 }, c.look.press)
-            let see = v.style(ui.Style { opacity: 1.0 - gone, scale: 1.0 + 0.14 * up })
+            let see = v.style(ui.Style { scale: 1.0 + 0.14 * up })
             v.stack("cell", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(0.0, x) } }) { mut v =>
                 v.stack("cell", ui.Box { w: .Fixed { pt: each }, h: .Fill, style: see }) { mut v =>
                     if c.model.app(entry.key) is .Some(a) {
@@ -212,15 +210,10 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
     }
 }
 
-/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
-pub fn grabs(_s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
-    axis is .Sideways && under(c, id).is_some()
-}
-
 priv fn hide(mut s: State, key: str, label: str, mut out: next.Out) {
     out.send(.Buzz { kind: "hold" })
     out.send(.Hide { key: key.clone() })
-    s.gone = .Some(next.apps.Swipe { key: key.clone(), label: label.clone() })
+    s.gone = .Some(next.apps.Hidden { key: key.clone(), label: label.clone() })
 }
 
 priv fn pin(c: next.Ctx, slot: u64, key: str, mut out: next.Out) {
@@ -244,7 +237,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         .Hold => {
             let .Some((i, a)) = under(c, t.id) else { return }
             s.moved = .None
-            s.drag = .Some(Drag { key: a.key.clone(), label: a.label.clone(), from: i, held: true })
+            s.drag = .Some(Drag { key: a.key.clone(), from: i })
             out.send(.Buzz { kind: "hold" })
             next.apps.redraw(mut out)
         }
@@ -256,29 +249,21 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         }
         .Move => {
             if s.drag is .Some(d) {
-                s.drag = .Some(Drag { key: d.key.clone(), label: d.label.clone(), from: d.from, dx: t.dx, held: d.held })
-            } else if t.dx > 0.0 {
-                let .Some((i, a)) = under(c, t.id) else { return }
-                s.moved = .None
-                s.drag = .Some(Drag { key: a.key.clone(), label: a.label.clone(), from: i, dx: t.dx })
+                s.drag = .Some(Drag { key: d.key.clone(), from: d.from, dx: t.dx })
+                next.apps.redraw(mut out)
             }
-            next.apps.redraw(mut out)
         }
         .End | .Cancel => {
             let .Some(d) = std.mem.replace(mut s.drag, .None) else { return }
             next.apps.redraw(mut out)
             // A taken finger asks for nothing, and a dock that changed meanwhile is left alone.
             if t.phase is .Cancel || d.from >= c.model.dock.len() || c.model.dock[d.from].key != d.key { return }
-            if d.held {
-                // A finger rolls a little as it lifts; that is still a hold to pin.
-                if std.f32.abs(t.dx) <= next.gesture.SLOP { pin(c, d.from, d.key, mut out); return }
-                let to = target(c, Drag { key: d.key.clone(), from: d.from, dx: t.dx, held: true })
-                if to != d.from {
-                    out.send(.Reorder { from: d.from, to })
-                    s.moved = .Some(Moved { was: [slot.key.clone() for slot in c.model.dock], from: d.from, to })
-                }
-            } else if next.gesture.swiped(t.dx, t.vx, wide(c), next.gesture.HIDE_SHARE, next.gesture.HIDE_FAST) {
-                hide(mut s, d.key, d.label, mut out)
+            // A finger rolls a little as it lifts; that is still a hold to pin.
+            if std.f32.abs(t.dx) <= next.gesture.SLOP { pin(c, d.from, d.key, mut out); return }
+            let to = target(c, Drag { key: d.key.clone(), from: d.from, dx: t.dx })
+            if to != d.from {
+                out.send(.Reorder { from: d.from, to })
+                s.moved = .Some(Moved { was: [slot.key.clone() for slot in c.model.dock], from: d.from, to })
             }
         }
         _ => ()
