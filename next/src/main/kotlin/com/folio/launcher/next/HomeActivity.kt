@@ -186,13 +186,13 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         drawsHere = true
     }
 
-    /** Whether touch explores the screen, now and as it changes. */
+    /** Whether Android accessibility is on, with or without touch exploration, now and as it changes. */
     private fun explored() = callbackFlow {
         val manager = getSystemService(AccessibilityManager::class.java)
-        val listener = AccessibilityManager.TouchExplorationStateChangeListener { trySend(it) }
-        manager.addTouchExplorationStateChangeListener(listener)
-        trySend(manager.isTouchExplorationEnabled)
-        awaitClose { manager.removeTouchExplorationStateChangeListener(listener) }
+        val listener = AccessibilityManager.AccessibilityStateChangeListener { trySend(it) }
+        manager.addAccessibilityStateChangeListener(listener)
+        trySend(manager.isEnabled)
+        awaitClose { manager.removeAccessibilityStateChangeListener(listener) }
     }
 
     /** Joins the interface to Opagent's services, both ways. */
