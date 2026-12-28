@@ -18,6 +18,9 @@ priv fn words_from(c: next.Ctx) -> f32 {
     if a.large_top > 0.0 && a.clock_top == a.large_top { a.large_words } else { a.pet_feet }
 }
 
+/// Whether the column is as wide as the window: the window is then its own column, with nothing to copy.
+priv fn full(c: next.Ctx) -> bool { c.width * ui.clamp01(c.look.at.column) == c.width }
+
 /// The window as the column sees it: as wide as the column.
 priv fn narrowed(c: next.Ctx) -> next.Ctx {
     let n = c.clone()
@@ -47,8 +50,11 @@ priv fn shape(c: next.Ctx) -> next.home_cast.Shape {
 
 /// Draws the time's box and the date.
 pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
+    if full(c) { draw_in(c, c, mut v) } else { draw_in(c, narrowed(c), mut v) }
+}
+
+priv fn draw_in(c: next.Ctx, n: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
     let look = c.look
-    let n = narrowed(c)
     // The box is the row's own; it gives way only where the ask would not fit under it.
     let high = next.home_cast.box_high(mut v, n, shape(c))
     let other = aside(c)
@@ -118,5 +124,9 @@ pub fn seat<Msg>(c: next.Ctx, w: ui.Scene<Msg>) -> Option<Seat> {
 }
 
 pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
-    next.home_cast.column(s, narrowed(c), mut v, shape(c), aside(c))
+    if full(c) {
+        next.home_cast.column(s, c, mut v, shape(c), aside(c))
+    } else {
+        next.home_cast.column(s, narrowed(c), mut v, shape(c), aside(c))
+    }
 }
