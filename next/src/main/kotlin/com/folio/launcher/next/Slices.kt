@@ -114,7 +114,7 @@ internal data class SearchSlice(
 internal data class OpensSlice(val opens: Map<String, List<Long>>)
 
 @Serializable
-internal data class GridSlice(val keys: List<String>)
+internal data class GridSlice(val keys: List<String>, val recent: Int)
 
 @Serializable
 internal data class LookSlice(
@@ -193,10 +193,10 @@ internal fun agentsWorking(s: HomeUiState): Int =
 
 internal fun dockSlice(s: HomeUiState) = DockSlice(s.rail.map { DockSlot(it.app?.key.orEmpty(), it.pinned) })
 
-/** How many of the drawer's "Recent" apps are the ones opened last; the rest of the group is the most used. */
-private const val LAST_OPENED = 4
+/** The most apps opened last that go in front: three turns of the drawer's wheel. */
+private const val LAST_OPENED = 36
 
-/** As today's Compose grid has it, the dock's and hidden apps left out, but with the last opened in front. */
+/** As today's Compose grid has it, the dock's and hidden apps left out, but with the last opened in front, newest first. */
 internal fun gridSlice(apps: List<LaunchableApp>, rail: Set<String>, launches: Map<String, List<Long>>, hidden: Set<String>): GridSlice {
     val ranked = Ranking.drawer(apps, rail, launches, hidden = hidden)
     val last = ranked.mapNotNull { app -> launches[app.packageName]?.maxOrNull()?.let { app to it } }
@@ -204,7 +204,7 @@ internal fun gridSlice(apps: List<LaunchableApp>, rail: Set<String>, launches: M
         .distinctBy { it.first.packageName }
         .take(LAST_OPENED)
         .map { it.first }
-    return GridSlice((last + ranked).map { it.key }.distinct())
+    return GridSlice((last + ranked).map { it.key }.distinct(), last.size)
 }
 
 internal fun pagesSlice(s: HomeUiState) = PagesSlice(s.pageLayout.pages.map { it.wire }, s.pageLayout.homeIndex, BuildConfig.TRIAL)

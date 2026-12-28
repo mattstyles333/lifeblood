@@ -65,7 +65,11 @@ pub fn app_name(trial: bool) -> str { if trial { "Opagent" } else { "Lifeblood" 
 pub struct OpensSlice { pub opens: std.Map<str, Vec<i64>> = std.Map.new() }
 
 @derive(std.Json)
-pub struct GridSlice { pub keys: Vec<str> = [] }
+pub struct GridSlice {
+    pub keys: Vec<str> = []
+    /// How many of `keys`, from the first, are apps that have been opened, newest first.
+    pub recent: u64 = 0
+}
 
 @derive(std.Json, std.Eq)
 pub struct LookSlice {
@@ -122,6 +126,8 @@ pub fn decode<T: std.Json>(data: [u8]) -> Option<T> {
 
 /// How many apps the sheet keeps at its foot: the shell puts the last opened first, then the most used.
 pub const MOST_USED: u64 = 8
+/// The most that go in front of A to Z: three pages of the wheel.
+const POOL: u64 = 36
 
 /// A letter of the sheet's A to Z part, and where its first app is in `grid`.
 pub struct Letter { pub of: str = "", pub at: u64 = 0 }
@@ -133,11 +139,13 @@ pub struct Model {
     pub numbers: str = ""
     pub home: HomeSlice = HomeSlice {}
     pub apps: Vec<AppRow> = []
-    /// Which of `apps` the app sheet shows, in its order: the `top` most used, then every app A to Z, those too.
+    /// Which of `apps` the app sheet shows, in its order: `top` in front, then every app A to Z, those too.
     pub grid: Vec<u64> = []
-    /// How many of `grid` are the most used part: none until the shell has said, or when the apps are so few that
-    /// A to Z is enough.
+    /// How many of `grid` are in front, the last opened and then the most used: none until the shell has said, or when
+    /// the apps are so few that A to Z is enough. The list keeps the first of them at its foot, the wheel more.
     pub top: u64 = 0
+    /// How many of those have been opened.
+    pub recent: u64 = 0
     /// The first letters of the A to Z part, each with the place in `grid` of its first app.
     pub letters: Vec<Letter> = []
     pub dock: Vec<DockSlot> = []
@@ -154,6 +162,10 @@ pub struct Model {
     pub held: bool = false
     base: Vec<str> = []
     latest: Vec<str> = []
+    /// How many at the front of each of the three orders have been opened.
+    ordered_recent: u64 = 0
+    base_recent: u64 = 0
+    latest_recent: u64 = 0
     /// `sheet_order` is not `latest`: a release has something to take.
     behind: bool = false
     /// Where each app is in `apps`, by key.
@@ -202,10 +214,15 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
     if code == GRID {
         let .Some(got) = decode<GridSlice>(data) else { return false }
         m.latest = move got.keys
+        m.latest_recent = got.recent
         let fresh = !m.held || !m.ordered
-        if fresh { m.base = m.latest.clone() }
-        if fresh || m.base == m.latest {
+        if fresh {
+            m.base = m.latest.clone()
+            m.base_recent = m.latest_recent
+        }
+        if fresh || (m.base == m.latest && m.base_recent == m.latest_recent) {
             m.sheet_order = m.latest.clone()
+            m.ordered_recent = m.latest_recent
             m.behind = false
         } else {
             // What left goes, what came is added at the end; an app hidden and brought back has its old place.
@@ -213,13 +230,18 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
             let now: std.Map<str, u64> = std.Map.new()
             for i in 0..m.latest.len() { now.insert(m.latest[i].clone(), i) }
             let was: std.Map<str, u64> = std.Map.new()
+            let opened: u64 = 0
             for i in 0..m.base.len() {
                 was.insert(m.base[i].clone(), i)
-                if now.get_cloned(m.base[i]).is_some() { order.push(m.base[i].clone()) }
+                if now.get_cloned(m.base[i]).is_some() {
+                    order.push(m.base[i].clone())
+                    if i < m.base_recent { opened += 1 }
+                }
             }
             for i in 0..m.latest.len() { if was.get_cloned(m.latest[i]).is_none() { order.push(m.latest[i].clone()) } }
-            m.behind = order != m.latest
+            m.behind = order != m.latest || opened != m.latest_recent
             m.sheet_order = move order
+            m.ordered_recent = opened
         }
         m.ordered = true
         m.arrange_grid()
@@ -257,7 +279,9 @@ pub fn Model.release(mut m: Model) -> bool {
     if !m.behind { return false }
     m.behind = false
     m.base = m.latest.clone()
+    m.base_recent = m.latest_recent
     m.sheet_order = m.latest.clone()
+    m.ordered_recent = m.latest_recent
     m.arrange_grid()
     true
 }
@@ -265,14 +289,21 @@ pub fn Model.release(mut m: Model) -> bool {
 /// `grid` is places in `apps`, so it is made again whenever either list changes.
 priv fn Model.arrange_grid(mut m: Model) {
     let used: Vec<u64> = []
+    let opened: u64 = 0
     if !m.ordered {
         for i in 0..m.apps.len() { if !m.apps[i].hidden { used.push(i) } }
     } else {
         for k in 0..m.sheet_order.len() {
-            if m.by_key.get_cloned(m.sheet_order[k]) is .Some(i) { if !m.apps[i].hidden { used.push(i) } }
+            if m.by_key.get_cloned(m.sheet_order[k]) is .Some(i) {
+                if !m.apps[i].hidden {
+                    used.push(i)
+                    if k < m.ordered_recent { opened += 1 }
+                }
+            }
         }
     }
-    m.top = if m.ordered && used.len() > MOST_USED { MOST_USED } else { 0u64 }
+    m.top = if m.ordered && used.len() > MOST_USED { std.num.min<u64>(used.len(), POOL) } else { 0u64 }
+    m.recent = std.num.min<u64>(opened, m.top)
     let all: Vec<(str, u64)> = []
     for i in used { all.push((filed(m.apps[i].label), i)) }
     all.sort_by { a, b => a.0.cmp(b.0) }

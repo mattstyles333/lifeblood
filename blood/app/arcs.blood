@@ -1,6 +1,7 @@
 /// The drawer as three arcs round the corner under the right thumb: three of the latest apps, large and nearest, then
-/// four, then five. Dragging along an arc turns all three like one wheel, a page of twelve at a time, through the rest
-/// of the recents and then A to Z. "All apps" is the plain list of `apps.blood`, which large text also gets.
+/// four, then five. Dragging along an arc turns all three like one wheel, a page of twelve at a time: up to three pages
+/// of the apps opened last, then A to Z from a page of its own, so that no page shows an app twice. "All apps" is the
+/// plain list of `apps.blood`, which large text also gets.
 ///
 /// Turning builds nothing: the nodes of the page in view and the next are moved on tracks, and the tree is made again
 /// only when the wheel passes into another page.
@@ -41,11 +42,32 @@ priv fn arc_of(c: next.Ctx, r: u64) -> Arc {
 /// How many apps one page holds.
 pub fn per(c: next.Ctx) -> u64 { if large(c) { 10u64 } else { 12u64 } }
 
-pub fn pages(c: next.Ctx) -> u64 { std.num.max<u64>(1, (c.model.grid.len() + per(c) - 1) / per(c)) }
+/// The pages of the wheel before A to Z: what has been opened, the last of them filled up with the most used. One of the
+/// most used while nothing has been.
+priv fn front(c: next.Ctx) -> u64 {
+    if c.model.top == 0 { return 0 }
+    std.num.clamp((c.model.recent + per(c) - 1) / per(c), 1, 3)
+}
+
+/// How many places the wheel has, the empty ones at the end of the pages in front among them.
+priv fn places(c: next.Ctx) -> u64 { front(c) * per(c) + (c.model.grid.len() - c.model.top) }
+
+/// The place in the grid of what stands at place `at` of the wheel, or none where it is empty.
+priv fn app_at(c: next.Ctx, at: u64) -> Option<u64> {
+    let start = front(c) * per(c)
+    if at < start { if at < c.model.top { .Some(at) } else { .None } }
+    else if at < places(c) { .Some(c.model.top + (at - start)) }
+    else { .None }
+}
+
+/// The place of the wheel where letter `i` starts.
+priv fn letter_place(c: next.Ctx, i: u64) -> u64 { front(c) * per(c) + (c.model.letters[i].at - c.model.top) }
+
+pub fn pages(c: next.Ctx) -> u64 { std.num.max<u64>(1, (places(c) + per(c) - 1) / per(c)) }
 
 priv fn last(c: next.Ctx) -> f32 { (pages(c) - 1).to_f32() }
 
-/// The place in the grid of slot `k` of page `page` on arc `r`.
+/// The place of the wheel of slot `k` of page `page` on arc `r`.
 priv fn place_of(c: next.Ctx, page: u64, r: u64, k: u64) -> u64 { page * per(c) + arc_of(c, r).base + k }
 
 pub fn centre(c: next.Ctx) -> ui.canvas.Pt {
@@ -64,7 +86,7 @@ priv fn polar(c: next.Ctx, x: f32, y: f32) -> (f32, f32) {
 
 pub fn root_id() -> ui.Id { next.within(.Apps).child("arcs") }
 
-/// The box of the app at place `at` of the grid: each stands on the wheel once.
+/// The box of the app at place `at` of the wheel.
 pub fn box_id(at: u64, key: str) -> ui.Id { wheel_id().index(at).child(key) }
 priv fn wheel_id() -> ui.Id { root_id().child("wheel") }
 
@@ -76,15 +98,15 @@ priv fn built(s: next.apps.State, c: next.Ctx) -> u64 {
     std.num.clamp(std.f32.floor(s.turn), 0.0, last(c)).to_u64()
 }
 
-/// The grid places the tree holds, from the first to past the last.
+/// The places of the wheel the tree holds, from the first to past the last.
 priv fn held(s: next.apps.State, c: next.Ctx) -> (u64, u64) {
     let p = built(s, c)
     let from = p * per(c)
-    let n = c.model.grid.len()
+    let n = places(c)
     (std.num.min<u64>(from, n), std.num.min<u64>(from + 2 * per(c), n))
 }
 
-/// The places the tree holds nodes for, in the grid's order: one place before each arc, the pages held, and one place
+/// The places the tree holds nodes for, in the wheel's order: one place before each arc, the pages held, and one place
 /// after each arc. What is built and what is moved are the same list, counted out rather than made.
 @derive(Copy)
 priv struct Nodes { page: u64, from: u64, held: u64, before: u64, len: u64 }
@@ -95,7 +117,7 @@ priv fn nodes(s: next.apps.State, c: next.Ctx) -> Nodes {
     let before: u64 = if p > 0 { ARCS } else { 0u64 }
     let len = before + (to - from)
     // The arcs begin further on each time, so those that have a place after the pages held are the first ones.
-    for r in 0..ARCS { if place_of(c, p + 2, r, 0) < c.model.grid.len() { len += 1 } }
+    for r in 0..ARCS { if place_of(c, p + 2, r, 0) < places(c) { len += 1 } }
     Nodes { page: p, from, held: to - from, before, len }
 }
 
@@ -109,9 +131,9 @@ priv fn node(c: next.Ctx, n: Nodes, i: u64) -> u64 {
 /// The letter the page `page` starts in, or none while it starts among the recents.
 priv fn letter_of(c: next.Ctx, page: u64) -> Option<u64> {
     let at = page * per(c)
-    if at < c.model.top { return .None }
+    if page < front(c) { return .None }
     let found: Option<u64> = .None
-    for i in 0..c.model.letters.len() { if c.model.letters[i].at <= at { found = .Some(i) } }
+    for i in 0..c.model.letters.len() { if letter_place(c, i) <= at { found = .Some(i) } }
     found
 }
 
@@ -131,7 +153,7 @@ pub fn draw(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
             rims(c, mut v, top)
         }
         v.stack("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            // In the order of the grid, so that TalkBack reads the recents first and then A to Z.
+            // In the wheel's order, so that TalkBack reads the recents first and then A to Z.
             let list = nodes(s, c)
             for i in 0..list.len { item(s, c, mut v, node(c, list, i)) }
         }
@@ -145,15 +167,15 @@ pub fn draw(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
     }
 }
 
-/// The arc that place `at` of the grid stands on.
+/// The arc that place `at` of the wheel stands on.
 priv fn arc_at(c: next.Ctx, at: u64) -> u64 {
     let k = at % per(c)
     if k < arc_of(c, 1).base { 0u64 } else if k < arc_of(c, 2).base { 1u64 } else { 2u64 }
 }
 
 priv fn item(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>, at: u64) {
-    if at >= c.model.grid.len() { return }
-    let app = c.model.apps[c.model.grid[at]]
+    let .Some(place) = app_at(c, at) else { return }
+    let app = c.model.apps[c.model.grid[place]]
     let a = arc_of(c, arc_at(c, at))
     let wide = wide_of(c, a)
     let font = next.apps_stage.name_font(c)
@@ -356,7 +378,7 @@ pub fn drag(mut s: next.apps.State, c: next.Ctx, t: next.Touch, mut out: next.Ou
             let to = std.num.clamp(letter.to_f32() + step, 0.0, (n - 1).to_f32()).to_u64()
             if s.rim != .Some(to) { out.send(.Buzz { kind: "tick" }) }
             s.rim = .Some(to)
-            s.turn = (c.model.letters[to].at / per(c)).to_f32()
+            s.turn = (letter_place(c, to) / per(c)).to_f32()
         }
         .Out => {
             if s.swipe is .Some(w) {
@@ -389,9 +411,22 @@ pub fn release(mut s: next.apps.State, c: next.Ctx, t: next.Touch, mut out: next
             let e = o.y - (t.y + t.dy)
             let speed: f32 = if rho < 1.0 || t.phase is .Cancel { 0.0 } else { -(e * t.vx - d * t.vy) / (rho * rho) / span }
             let to = std.f32.floor(s.turn + speed * next.gesture.RUN + 0.5)
+            let was = std.f32.floor(from + 0.5)
             // A flick too short to carry half a page still turns one.
-            if std.f32.abs(speed) > FLICK && to == std.f32.floor(from + 0.5) { to += if speed > 0.0 { 1.0 } else { -1.0 } }
-            settle(mut s, c, std.num.clamp(to, 0.0, last(c)), speed)
+            if std.f32.abs(speed) > FLICK && to == was { to += if speed > 0.0 { 1.0 } else { -1.0 } }
+            // Among the recents a flick goes one page, or to where the finger has already been: none goes by unseen.
+            let here = std.f32.floor(s.turn + 0.5)
+            let recents = front(c).to_f32()
+            let free = to
+            if to > was && was < recents { to = std.num.min<f32>(to, std.num.max<f32>(was + 1.0, here)) }
+            if to < was && to < recents { to = std.num.max<f32>(to, std.num.min<f32>(std.num.min<f32>(was, recents) - 1.0, here)) }
+            let rest = std.num.clamp(to, 0.0, last(c))
+            // Held to a nearer page, it does not run over it at the flick's full speed.
+            if to != free {
+                let most = spring(rest - s.turn) * std.f32.abs(rest - s.turn)
+                speed = std.num.clamp(speed, -most, most)
+            }
+            settle(mut s, c, rest, speed)
         }
         .Rim { letter: _, angle: _ } => { s.turn = std.f32.floor(s.turn + 0.5) }
         .Out => {
@@ -412,6 +447,9 @@ pub fn release(mut s: next.apps.State, c: next.Ctx, t: next.Touch, mut out: next
         .None => ()
     }
 }
+
+/// How fast the wheel's spring runs: slower for a longer way.
+priv fn spring(way: f32) -> f32 { 6.2832 / (0.45 + 0.08 * std.num.min<f32>(std.f32.abs(way), 4.0)) }
 
 /// The wheel running to its rest: from where it was let go, at that speed, since `since`.
 @derive(Copy)
@@ -458,8 +496,8 @@ pub fn follow<M>(mut s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32
     if s.flick is .Some(f) {
         let since = if f.since == 0 { w.now_ns } else { f.since }
         let t = if w.now_ns > since { (w.now_ns - since).to_f32() / 1000000000.0 } else { 0.0 }
-        // A spring without bounce, slower for a longer way.
-        let wide = 6.2832 / (0.45 + 0.08 * std.num.min<f32>(std.f32.abs(f.to - f.from), 4.0))
+        // A spring without bounce.
+        let wide = spring(f.to - f.from)
         let a = f.from - f.to
         let b = f.speed + wide * a
         let x = (a + b * t) * std.f32.exp(-wide * t)
@@ -501,10 +539,11 @@ priv fn place<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ri
     let list = nodes(s, c)
     for i in 0..list.len {
         let at = node(c, list, i)
+        let .Some(place) = app_at(c, at) else { continue }
         let k = at % each
         let r: u64 = if k < arcs[1].base { 0u64 } else if k < arcs[2].base { 1u64 } else { 2u64 }
         let a = arcs[r]
-        let app = c.model.apps[c.model.grid[at]]
+        let app = c.model.apps[c.model.grid[place]]
         let n = a.n.to_f32()
         let u = ((at / each).to_f32() - s.turn) * n + (k - a.base).to_f32() + 0.5
         let seen = ui.clamp01(std.num.min<f32>(u + 0.25, n + 0.25 - u) * 2.0)
@@ -538,14 +577,27 @@ priv fn place<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ri
 
 const LETTER_FAST: f32 = 1.6
 
-/// The app whose button is `id`, and its place in the grid.
+/// The app whose button is `id`, and its place of the wheel.
 pub fn under(s: next.apps.State, c: next.Ctx, id: ui.Id) -> Option<(u64, next.AppRow)> {
     let wheel = wheel_id()
     let list = nodes(s, c)
     for i in 0..list.len {
         let at = node(c, list, i)
-        let app = c.model.apps[c.model.grid[at]]
+        let .Some(place) = app_at(c, at) else { continue }
+        let app = c.model.apps[c.model.grid[place]]
         if wheel.index(at).child(app.key).child("go") == id { return .Some((at, app.clone())) }
+    }
+    .None
+}
+
+/// The box and the app that was tapped at place `at`; where the wheel has changed since, wherever `asked` is now.
+pub fn find(c: next.Ctx, asked: ui.Id, at: u64) -> Option<(ui.Id, next.AppRow)> {
+    let n = places(c)
+    for i in 0..n + 1 {
+        let spot = if i == 0 { at } else { i - 1 }
+        let .Some(place) = app_at(c, spot) else { continue }
+        let app = c.model.apps[c.model.grid[place]]
+        if ui.key(app.key) == asked { return .Some((box_id(spot, app.key), app.clone())) }
     }
     .None
 }
@@ -555,8 +607,9 @@ pub fn actions(s: next.apps.State, c: next.Ctx, mut list: Vec<ui.android.ReaderA
     if built(s, c) > 0 { list.push(ui.android.ReaderAction { id: all_id(), label: LAST_APPS }) }
     list.push(ui.android.ReaderAction { id: search_id(), label: ASK })
     let from = built(s, c) * per(c)
-    for at in from..std.num.min<u64>(from + per(c), c.model.grid.len()) {
-        let id = box_id(at, c.model.apps[c.model.grid[at]].key).child("go")
+    for at in from..std.num.min<u64>(from + per(c), places(c)) {
+        let .Some(place) = app_at(c, at) else { continue }
+        let id = box_id(at, c.model.apps[c.model.grid[place]].key).child("go")
         list.push(ui.android.ReaderAction { id, label: next.apps.SHORTCUTS })
         list.push(ui.android.ReaderAction { id, label: next.apps.HIDE })
     }

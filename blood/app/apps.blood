@@ -558,12 +558,14 @@ priv fn button_id(c: next.Ctx, at: u64, key: str) -> ui.Id { box_id(c, at, key).
 
 /// The box and the app that was tapped at place `at`; where the list has changed since, wherever `asked` is now.
 priv fn find(s: State, c: next.Ctx, asked: ui.Id, at: u64) -> Option<(ui.Id, next.AppRow)> {
+    if next.arcs.on(s, c) { return next.arcs.find(c, asked, at) }
     let n = c.model.grid.len()
     for i in 0..n + 1 {
         let place = if i == 0 { at } else { i - 1 }
-        if place >= n { continue }
+        // What is in front past the group is for the wheel: the list draws no such place.
+        if place >= n || place >= near_count(c) && place < c.model.top { continue }
         let app = c.model.apps[c.model.grid[place]]
-        if ui.key(app.key) == asked { return .Some((if next.arcs.on(s, c) { next.arcs.box_id(place, app.key) } else { box_id(c, place, app.key) }, app.clone())) }
+        if ui.key(app.key) == asked { return .Some((box_id(c, place, app.key), app.clone())) }
     }
     .None
 }
