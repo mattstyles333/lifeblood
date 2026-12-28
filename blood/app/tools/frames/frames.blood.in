@@ -400,7 +400,9 @@ priv fn Bench.shut_and_open(mut b: Bench, what: str) needs { Host, Wall, Meter, 
 
 priv fn Bench.values(mut b: Bench, what: str) needs { std.sys.Stdio } {
     let w = b.app.surface.inner.window
-    let set = w.eph.scroll_at(next.settings.group_id(b.app.frame.screens.settings), b.now).x
+    // Settings' top page, whose node is not `group_id`'s.
+    let top = next.within(.Settings).child("frame").child("body").child("pages").child("page")
+    let set = w.eph.scroll_at(top, b.now).x
     let line = "DBG $what page ${b.app.frame.at(w)} pull ${b.app.frame.pull(w)} turn ${b.app.frame.screens.apps.turn} grid ${w.eph.scroll_at(next.apps.grid_id(), b.now).x} settings $set toy ${b.app.frame.toy.x} ${b.app.frame.toy.y} busy ${b.app.frame.toy.busy()}\n"
     try { std.sys.Stdio.write_out(line)? } catch { _ => () }
 }
@@ -441,7 +443,9 @@ priv fn state(mut b: Bench) needs { Host, Wall, Meter, ui.WindowHost, std.sys.St
     b.glides("list-on")
     b.drag("x", 180.0, 600.0, 8, 0.0, -20.0)
     b.glides("list-fling")
-    b.app.frame.to_letter(mut b.app.surface.inner.window, 12)
+    // The last letter there is: a list of few apps has fewer letters than the alphabet.
+    let last = b.app.frame.c.model.letters.len() - 1
+    b.app.frame.to_letter(mut b.app.surface.inner.window, last)
     b.glides("letter-glide")
 }
 
