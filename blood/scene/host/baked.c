@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -182,21 +183,49 @@ typedef struct KeptHead {
 
 static size_t kept_bytes(const BakedKey *key) { return (size_t)key->w * key->rows * 4; }
 
-// The file, open and at its first byte of art, when it is whole and holds `key`'s art; else -1.
-static int kept_open(const char *path, const BakedKey *key) {
+// Whether all `size` bytes of the file are in memory. The mapping is only asked about, never read. False when that
+// cannot be told: the art is then unpacked.
+static bool resident(int fd, size_t size) {
+    const long page = sysconf(_SC_PAGESIZE);
+    if (page <= 0) return false;
+    uint8_t *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (map == MAP_FAILED) return false;
+    unsigned char in[1024];
+    bool all = true;
+    for (size_t at = 0; all && at < size; at += sizeof(in) * (size_t)page) {
+        const size_t part = size - at < sizeof(in) * (size_t)page ? size - at : sizeof(in) * (size_t)page;
+        if (mincore(map + at, part, in) != 0) all = false;
+        for (size_t i = 0; all && i < (part + (size_t)page - 1) / (size_t)page; i++) all = in[i] & 1;
+    }
+    munmap(map, size);
+    return all;
+}
+
+// The file, open and at its first byte of art, when it is whole, holds `key`'s art and is to be used; else -1. Art with one
+// picture for both lights is held by a file of either; one of the other light is used only while all of it is in memory.
+// `*holds` says the file has the art, used or not.
+static int kept_open(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, bool *holds) {
+    *holds = false;
     const int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return -1;
-    const KeptHead want = { KEPT_MARK, *key };
+    KeptHead want = { KEPT_MARK, *key };
     KeptHead got;
     struct stat file;
     if (fstat(fd, &file) == 0 && (uint64_t)file.st_size == sizeof(got) + (uint64_t)kept_bytes(key)
-        && read(fd, &got, sizeof(got)) == (ssize_t)sizeof(got) && memcmp(&got, &want, sizeof(got)) == 0) return fd;
+        && read(fd, &got, sizeof(got)) == (ssize_t)sizeof(got)) {
+        const bool other = got.key.set != key->set && got.key.set <= 1 && key->set <= 1;
+        if (other) want.key.set = got.key.set;
+        uint32_t top;
+        *holds = memcmp(&got, &want, sizeof(got)) == 0 && (!other || !baked_differs(packed, size, &top));
+        if (*holds && (!other || resident(fd, (size_t)file.st_size))) return fd;
+    }
     close(fd);
     return -1;
 }
 
-bool baked_kept_read(const char *path, const BakedKey *key, uint8_t *to) {
-    const int fd = kept_open(path, key);
+bool baked_kept_read(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, uint8_t *to) {
+    bool holds;
+    const int fd = kept_open(path, key, packed, size, &holds);
     if (fd < 0) return false;
     posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
     size_t left = kept_bytes(key);
@@ -268,6 +297,12 @@ static bool kept_fill(int fd, const BakedKey *key, const uint8_t *packed, size_t
     return rows == key->rows;
 }
 
+// Whether the flash `fd` is on has `need` bytes free for us.
+static bool has_room(int fd, uint64_t need) {
+    struct statvfs room;
+    return fstatvfs(fd, &room) == 0 && (uint64_t)room.f_bavail * room.f_frsize >= need;
+}
+
 // Written beside the file and moved over it once it is on flash, so the file is never half written. The lock on the one
 // beside keeps two processes from writing it at once.
 static void kept_write(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, uint32_t turn) {
@@ -288,18 +323,19 @@ static void kept_write(const char *path, const BakedKey *key, const uint8_t *pac
         close(fd);
         return;
     }
-    const int there = kept_open(path, key);
-    if (there >= 0) {
-        close(there);
+    bool holds;
+    const int there = kept_open(path, key, packed, size, &holds);
+    if (there >= 0 || atomic_load(&wish.turn) != turn) { // nothing to do, or no longer wanted: the file stays
+        if (there >= 0) close(there);
         unlink(beside);
         close(fd);
         return;
     }
-    unlink(path); // another theme's: never two on flash
-    struct statvfs room;
-    const bool ok = ftruncate(fd, 0) == 0 && fstatvfs(fd, &room) == 0
-        && (uint64_t)room.f_bavail * room.f_frsize >= KEPT_ROOM + kept_bytes(key)
-        && kept_fill(fd, key, packed, size, turn) && fsync(fd) == 0;
+    // Never two on flash. Another's goes at once; one that holds this art stays when space is already known to be low.
+    // Room for the new one is asked once the old is gone: an open reader can keep its blocks from coming free.
+    if (!holds) unlink(path);
+    const bool ok = ftruncate(fd, 0) == 0 && (!holds || (has_room(fd, KEPT_ROOM) && unlink(path) == 0))
+        && has_room(fd, KEPT_ROOM + kept_bytes(key)) && kept_fill(fd, key, packed, size, turn) && fsync(fd) == 0;
     if (!ok || rename(beside, path) != 0) unlink(beside);
     close(fd);
 }
