@@ -14,7 +14,7 @@ import argparse, json, os, re, struct, subprocess, sys
 from pathlib import Path
 
 THEMES = ("land signal glass strand cast workshop voyage clockwork inside window deep shore desert jungle volcano ice "
-          "nixie web filings candles city").split()
+          "nixie web filings candles city hive").split()
 WINDOW = (1080, 2340)
 SCALE = {"land": 0.5}  # SceneLoop.kt starts at 0.75 and steps down; the phone's Land had stepped down twice
 # ms per million fiber cycles, one for all themes: the median of phone / static estimate over PHONE below.
@@ -165,7 +165,7 @@ def run(args, scene, theme, mode):
     size = f"{round(WINDOW[0] * scale)}x{round(WINDOW[1] * scale)}"
     env = dict(os.environ, VK_LAYER_PATH=str(args.out), VK_INSTANCE_LAYERS="VK_LAYER_adreno_count",
                MESA_SHADER_CACHE_DISABLE="1", ADRENO_MODE=mode, ADRENO_OUT=str(out),
-               KIND=str(THEMES.index(theme)), PET="0,0,0,0,0,0,0")
+               KIND=str(THEMES.index(theme)), PET="0,0,0,0,0,0,0", PREPARE="1")
     if mode == "stats":
         env.update(VK_DRIVER_FILES=str(args.turnip), VK_ICD_FILENAMES=str(args.turnip), LD_PRELOAD=str(args.shim),
                    FD_GPU_ID="740")

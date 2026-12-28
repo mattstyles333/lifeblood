@@ -250,6 +250,10 @@ int main(int argc, char **argv) {
     double begun = ms_now();
     uint32_t answer = opagent_scene_tick(scene, now);
     double first = ms_now() - begun;
+    // PREPARE=1: after the first picture, the app's idle step to its end, so that what follows is drawn with what it
+    // makes, the pet's cheaper pipeline and Inside's quiet one (tools/adreno.py).
+    if (getenv("PREPARE") && answer == SCENE_DREW)
+        while (opagent_scene_prepare(scene)) {}
     uint32_t frames = 0;
     begun = ms_now();
     while (answer == SCENE_DREW && (float)frames < seconds * 60.0f) {
