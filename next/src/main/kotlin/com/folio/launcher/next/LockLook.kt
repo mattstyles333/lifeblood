@@ -135,13 +135,15 @@ internal class LockLook private constructor(private val app: FolioApp) {
             val at = if ("$file.webp" in stored) file else file.replace("voyage-seat", "voyage").replace("cast-night", "cast")
             return app.assets.open("lock/$at.webp").use { BitmapFactory.decodeStream(it, null, options) }
         }
-        val picture = checkNotNull(read(name))
-        if (pet != Pet.OFF) {
-            val layer = checkNotNull(read("$name-${pet.wire}"))
-            Canvas(picture).drawBitmap(layer, 0f, 0f, null)
-            layer.recycle()
+        // The layer first: decoding it takes the most memory, so nothing else is held meanwhile.
+        val layer = if (pet == Pet.OFF) null else checkNotNull(read("$name-${pet.wire}"))
+        try {
+            val picture = checkNotNull(read(name))
+            if (layer != null) Canvas(picture).drawBitmap(layer, 0f, 0f, null)
+            return picture
+        } finally {
+            layer?.recycle()
         }
-        return picture
     }
 
     /**
