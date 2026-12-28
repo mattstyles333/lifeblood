@@ -24,9 +24,8 @@ pub struct State {
 const WASH_NS: f32 = 580000000.0
 const WORD_NS: f32 = 1600000000.0
 
-pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
-    if code != next.HOME { return false }
-    let .Some(home) = next.decode<next.HomeSlice>(data) else { return false }
+/// Takes a Home slice the model has just accepted.
+pub fn read(mut s: State, home: next.HomeSlice) -> bool {
     let refused = home.hint == "silent" && home.ringer == "silent"
     let took = false
     if s.asked != "" && home.ringer == s.asked {

@@ -30,9 +30,8 @@ pub struct State {
 const NEEDS_OWNER: str = "session"
 const DOT: f32 = 6.0
 
-pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
-    if code != next.HOME { return false }
-    let .Some(home) = next.decode<next.HomeSlice>(data) else { return false }
+/// Takes a Home slice the model has just accepted.
+pub fn read(mut s: State, home: next.HomeSlice) -> bool {
     let still: Vec<str> = []
     for id in s.gone { if at(home.lines, id) is .Some(_) { still.push(id.clone()) } }
     s.gone = move still

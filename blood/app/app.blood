@@ -411,7 +411,7 @@ priv fn App.apply(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64)
     next.ringer.expire(mut app.frame.screens.ringer, now_ns)
     let said = app.frame.screens.ringer.n
     let rows = app.frame.screens.search.rows()
-    let own = app.frame.screens.read(code, data)
+    let own = app.frame.screens.read(code, data, app.frame.c.model, shared)
     if app.frame.screens.docket.rewrite(app.frame.c.fields.text("reply")) is .Some(words) {
         app.frame.out.go(.Write { field: "reply", text: words })
     }

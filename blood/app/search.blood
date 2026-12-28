@@ -88,13 +88,13 @@ priv fn same_picks(a: std.Map<str, str>, b: std.Map<str, str>) -> bool {
     true
 }
 
+/// Takes the app list the model has just accepted: Search keeps its own copy.
+pub fn apps(mut s: State, all: Vec<next.AppRow>) {
+    // Kept until nothing moves. Until then the rows are places in the old list, and open what they name.
+    s.fresh = .Some(all.clone())
+}
+
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
-    if code == next.APPS {
-        let .Some(got) = next.decode<next.AppsSlice>(data) else { return false }
-        // Kept until nothing moves. Until then the rows are places in the old list, and open what they name.
-        s.fresh = .Some(got.apps.clone())
-        return false
-    }
     if code == next.OPENS {
         let .Some(got) = next.decode<next.OpensSlice>(data) else { return false }
         s.opens = move got.opens
