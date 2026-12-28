@@ -289,11 +289,12 @@ pub fn Screens.on(mut s: Screens, c: Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut ou
     }
 }
 
-/// Gives a slice to every screen; each takes its own. True if one did.
-pub fn Screens.read(mut s: Screens, code: i32, data: [u8]) -> bool {
+/// Gives a slice to every screen; each takes its own. True if one did. `m` has read it already, and `shared` says
+/// it accepted it: what a screen takes of the model's slices comes from there.
+pub fn Screens.read(mut s: Screens, code: i32, data: [u8], m: next.Model, shared: bool) -> bool {
     let took = false
     took = next.home.read(mut s.home, code, data) || took
-    took = next.lines.read(mut s.lines, code, data) || took
+    if shared && code == next.HOME { took = next.lines.read(mut s.lines, m.home) || took }
     took = next.playback.read(mut s.playback, code, data) || took
     took = next.dock.read(mut s.dock, code, data) || took
     took = next.apps.read(mut s.apps, code, data) || took
@@ -304,11 +305,12 @@ pub fn Screens.read(mut s: Screens, code: i32, data: [u8]) -> bool {
     took = next.health.read(mut s.health, code, data) || took
     took = next.gym.read(mut s.gym, code, data) || took
     took = next.settings.read(mut s.settings, code, data) || took
+    if shared && code == next.APPS { next.search.apps(mut s.search, m.apps) }
     took = next.search.read(mut s.search, code, data) || took
     took = next.ask.read(mut s.ask, code, data) || took
     took = next.docket.read(mut s.docket, code, data) || took
     took = next.menu.read(mut s.menu, code, data) || took
-    took = next.ringer.read(mut s.ringer, code, data) || took
+    if shared && code == next.HOME { took = next.ringer.read(mut s.ringer, m.home) || took }
     took = next.onboarding.read(mut s.onboarding, code, data) || took
     took = next.handover.read(mut s.handover, code, data) || took
     took

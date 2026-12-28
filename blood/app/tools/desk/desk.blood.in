@@ -25,8 +25,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
 priv fn feed(mut f: Frame, code: i32, data: str) {
     if data.is_empty() { return }
     let bytes = std.bytes.of_str(data)
-    let _ = f.c.model.read(code, bytes.view_of())
-    let _ = f.screens.read(code, bytes.view_of())
+    let shared = f.c.model.read(code, bytes.view_of())
+    let _ = f.screens.read(code, bytes.view_of(), f.c.model, shared)
 }
 
 priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
