@@ -497,62 +497,114 @@ priv fn deep_bake_strokes(seed: u32, mut rgba: [u8]) {
     }
 }
 
-/// Noise that tiles over `period` cells.
-priv fn deep_tile(seed: u32, x: f32, y: f32, period: u32) -> f32 {
-    let fx = std.f32.floor(x)
-    let fy = std.f32.floor(y)
-    let tx = x - fx
-    let ty = y - fy
-    let sx = tx * tx * (3.0 - 2.0 * tx)
-    let sy = ty * ty * (3.0 - 2.0 * ty)
-    let x0 = fx.to_u64().to_u32() % period
-    let y0 = fy.to_u64().to_u32() % period
-    let x1 = (x0 + 1u32) % period
-    let y1 = (y0 + 1u32) % period
-    let a = mix_f(deep_rand(seed, x0 + y0 * 1031u32), deep_rand(seed, x1 + y0 * 1031u32), sx)
-    let b = mix_f(deep_rand(seed, x0 + y1 * 1031u32), deep_rand(seed, x1 + y1 * 1031u32), sx)
-    mix_f(a, b, sy)
+/// One lattice row of noise that tiles over `period` cells, taken at 512 places across `period` cells.
+priv fn deep_lattice(seed: u32, row: u32, period: u32, mut rows: [f32; 1024], at: u64) {
+    let cells = period.to_f32()
+    // The cell the last place was in, and the values at its two corners.
+    let held = period
+    let a = 0.0f32
+    let b = 0.0f32
+    for i in 0..512u64 {
+        let x = i.to_f32() / 512.0 * cells
+        let fx = std.f32.floor(x)
+        let tx = x - fx
+        let x0 = fx.to_u64().to_u32() % period
+        if x0 != held {
+            held = x0
+            a = deep_rand(seed, x0 + row * 1031u32)
+            b = deep_rand(seed, (x0 + 1u32) % period + row * 1031u32)
+        }
+        rows[at + i] = mix_f(a, b, tx * tx * (3.0 - 2.0 * tx))
+    }
 }
 
+/// Makes `rows` hold the two lattice rows round `y`, for rows of the picture taken in order: 512 values of the one
+/// above, then 512 of the one below. `held` is the row above that is there already (`period`: none). Gives how far
+/// between the two `y` lies.
+priv fn deep_band(seed: u32, y: f32, period: u32, mut held: u32, mut rows: [f32; 1024]) -> f32 {
+    let fy = std.f32.floor(y)
+    let ty = y - fy
+    let y0 = fy.to_u64().to_u32() % period
+    if y0 != held {
+        if held < period && y0 == (held + 1u32) % period {
+            for i in 0..512u64 { rows[i] = rows[512 + i] }
+        } else {
+            deep_lattice(seed, y0, period, mut rows, 0)
+        }
+        deep_lattice(seed, (y0 + 1u32) % period, period, mut rows, 512)
+        held = y0
+    }
+    ty * ty * (3.0 - 2.0 * ty)
+}
+
+/// The noise at place `i` of the row, `sy` of the way from the lattice row above to the one below.
+priv fn deep_at(rows: [f32; 1024], i: u64, sy: f32) -> f32 { mix_f(rows[i], rows[512 + i], sy) }
+
 /// The noise (four sizes of grain, 512 square) and the bell's pigment (u round, v apex to margin, 512 x 256).
+/// Noise is made a lattice row at a time, so no corner is worked out again for each texel.
 priv fn deep_bake_skin(seed: u32, mut rgba: [u8]) {
+    let one = [0.0f32; 1024]
+    let two = [0.0f32; 1024]
+    let three = [0.0f32; 1024]
+    let four = [0.0f32; 1024]
+    let held_one = 8u32
+    let held_two = 24u32
+    let held_three = 64u32
+    let held_four = 192u32
     for j in 0..512u64 {
+        let y = j.to_f32() / 512.0
+        let s1 = deep_band(seed, y * 8.0, 8, mut held_one, mut one)
+        let s2 = deep_band(seed + 1u32, y * 24.0, 24, mut held_two, mut two)
+        let s3 = deep_band(seed + 2u32, y * 64.0, 64, mut held_three, mut three)
+        let s4 = deep_band(seed + 3u32, y * 192.0, 192, mut held_four, mut four)
         for i in 0..512u64 {
-            let x = i.to_f32() / 512.0
-            let y = j.to_f32() / 512.0
             deep_texel(mut rgba, i, DEEP_PICTURE_ROW + j,
-                deep_byte(deep_tile(seed, x * 8.0, y * 8.0, 8)),
-                deep_byte(deep_tile(seed + 1u32, x * 24.0, y * 24.0, 24)),
-                deep_byte(deep_tile(seed + 2u32, x * 64.0, y * 64.0, 64)),
-                deep_byte(deep_tile(seed + 3u32, x * 192.0, y * 192.0, 192)))
+                deep_byte(deep_at(one, i, s1)),
+                deep_byte(deep_at(two, i, s2)),
+                deep_byte(deep_at(three, i, s3)),
+                deep_byte(deep_at(four, i, s4)))
         }
     }
+    held_one = 48
+    held_two = 96
+    held_three = 256
     for j in 0..256u64 {
         let v = j.to_f32() / 255.0
+        let s1 = deep_band(seed + 4u32, v * 10.0, 48, mut held_one, mut one)
+        let s2 = deep_band(seed + 5u32, v * 28.0, 96, mut held_two, mut two)
+        let s3 = deep_band(seed + 6u32, v * 110.0, 256, mut held_three, mut three)
+        // What only goes by how far down the bell this row is.
+        let thick = 0.035 + 0.115 * v
+        let long_in = smoothstep(0.10, 0.30, v)
+        let long_out = 1.0 - smoothstep(0.82, 0.93, v)
+        let short_in = smoothstep(0.55, 0.75, v)
+        let short_out = 1.0 - smoothstep(0.84, 0.91, v)
+        let margin = (v - 0.93) * (v - 0.93) * 140.0
+        let freckled = smoothstep(0.08, 0.3, v)
+        let canals = smoothstep(0.45, 0.95, v)
         for i in 0..512u64 {
             let u = i.to_f32() / 512.0
-            let warp = deep_tile(seed + 4u32, u * 48.0, v * 10.0, 48) - 0.5
-            let broken = deep_tile(seed + 5u32, u * 96.0, v * 28.0, 96)
-            let speck = deep_tile(seed + 6u32, u * 256.0, v * 110.0, 256)
+            let warp = deep_at(one, i, s1) - 0.5
+            let broken = deep_at(two, i, s2)
+            let speck = deep_at(three, i, s3)
             // Sixteen clear rays from the crown, widening to a point short of the margin, and a short one between
             // each pair, as a compass jellyfish wears them.
             let sector = u * 16.0 + warp * 0.10
             let off = (sector - std.f32.floor(sector) - 0.5).abs()
-            let thick = 0.035 + 0.115 * v
             let ray = std.num.clamp((thick - off + (broken - 0.5) * 0.04) / 0.17 + 0.5, 0.0, 1.0)
-            let long = ray * smoothstep(0.10, 0.30, v) * (1.0 - smoothstep(0.82, 0.93, v))
-            let short = std.num.clamp((0.09 - (0.5 - off)) / 0.05 + 0.5, 0.0, 1.0) * smoothstep(0.55, 0.75, v)
-                * (1.0 - smoothstep(0.84, 0.91, v)) * 0.6
+            let long = ray * long_in * long_out
+            let short = std.num.clamp((0.09 - (0.5 - off)) / 0.05 + 0.5, 0.0, 1.0) * short_in
+                * short_out * 0.6
             let body = std.num.max(long, short) * std.num.clamp(0.82 + 0.4 * broken, 0.0, 1.0)
             // And a dark spot on every other lappet of the margin.
             let lap = u * 32.0 - std.f32.floor(u * 32.0) - 0.5
-            let dot = smoothstep(0.30, 0.16, std.f32.sqrt(lap * lap + (v - 0.93) * (v - 0.93) * 140.0)) * (0.5 + 0.4 * broken)
+            let dot = smoothstep(0.30, 0.16, std.f32.sqrt(lap * lap + margin)) * (0.5 + 0.4 * broken)
             let mark = std.num.max(body, dot)
 
-            let freckle = smoothstep(0.60, 0.76, speck) * smoothstep(0.08, 0.3, v)
+            let freckle = smoothstep(0.60, 0.76, speck) * freckled
             // Fine canals running out from the middle.
             let line = u * 128.0 + warp * 2.0
-            let canal = std.num.max(1.0 - (line - std.f32.floor(line) - 0.5).abs() * 4.0, 0.0) * smoothstep(0.45, 0.95, v)
+            let canal = std.num.max(1.0 - (line - std.f32.floor(line) - 0.5).abs() * 4.0, 0.0) * canals
             deep_texel(mut rgba, 512 + i, DEEP_PICTURE_ROW + j, deep_byte(mark), deep_byte(freckle), deep_byte(canal),
                 deep_byte(broken))
         }
