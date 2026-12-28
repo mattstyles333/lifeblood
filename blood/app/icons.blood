@@ -30,8 +30,9 @@ pub fn Icons.image(s: Icons, id: u32) -> ui.ImageId {
 
 /// Whether any picture is held now. `rev` also counts releases, so it can't say.
 pub fn Icons.any(s: Icons) -> bool {
-    for (_, kept) in s.known.entries() {
-        if !kept.image.is_none() { return true }
+    // Asked on every frame the drawer moves, so nothing is copied.
+    for id in s.known.keys_view() {
+        if !s.image(id).is_none() { return true }
     }
     false
 }
@@ -60,6 +61,16 @@ pub fn Icons.drop(mut s: Icons, host: u64) -> bool needs { ui.WindowHost } {
     s.known = std.Map.new()
     s.rev += 1
     true
+}
+
+/// Every id of the last batch, in the order of `tiles`, without copying.
+pub fn Icons.ids(s: Icons) -> [u32] { s.known.keys_view() }
+
+/// The picture of `id`, or none if it never arrived or was refused.
+pub fn Icons.tile(s: Icons, id: u32) -> Option<Tile> {
+    let .Some(kept) = s.known.get_view(id) else { return .None }
+    if kept.image.is_none() { return .None }
+    .Some(Tile { id, image: kept.image, w: kept.w.to_f32(), h: kept.h.to_f32() })
 }
 
 /// Every picture that arrived, in no order.
