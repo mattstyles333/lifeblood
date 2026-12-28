@@ -930,7 +930,8 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     }
     if f.sheet == 0.0 && pull < 0.5 && f.finger.mode != .Sheet && f.screens.apps.shut() { w.invalidate() }
     if f.arcs() {
-        if next.arcs.follow(mut f.screens.apps, f.c, mut w, p, f.finger.mode != .Idle) { w.invalidate() }
+        // Out of the tree there is nothing to place. `apps_in` is set above, in the same frame the sheet comes in.
+        if f.apps_in && next.arcs.follow(mut f.screens.apps, f.c, mut w, p, f.finger.mode != .Idle) { w.invalidate() }
     } else {
         next.apps.follow(f.c, mut w, p, pull)
         next.apps.follow_letters(f.c, mut w, p, f.on_line)

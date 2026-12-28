@@ -45,6 +45,8 @@ struct Pending { id: str, done: bool, n: u32 = 0, heard: u32 = 0 }
 
 pub struct State {
     slice: Slice = Slice {}
+    /// `slice`'s words and keys, made when it arrives: the page is declared whole every frame.
+    made: Made = Made {}
     came: bool = false
     /// The page is on screen, so what is on it has arrived.
     open: bool = false
@@ -53,6 +55,56 @@ pub struct State {
     /// "More" was tapped, on this day's list.
     all: bool = false
     pending: Vec<Pending> = []
+}
+
+struct Made {
+    /// One for each of `slice.tasks`, in their order.
+    tasks: Vec<Said> = []
+    /// "3 more", under the short list.
+    more: str = ""
+    widths: Vec<ui.GridTrack> = []
+    stages: str = ""
+    nights: str = ""
+    stats: str = ""
+}
+
+struct Said {
+    stretch: str
+    key: str
+    done: str
+    open: str
+}
+
+priv fn make(slice: Slice) -> Made {
+    let tasks: Vec<Said> = Vec.with_capacity(slice.tasks.len())
+    for t in slice.tasks {
+        tasks.push(Said {
+            stretch: "stretch:${t.id}"
+            key: "task:${t.id}"
+            done: "${t.label}, ${t.time}, done. Press to undo"
+            open: "${t.label}, ${t.time}, ${if t.next { "next, not done. Press to tick" } else { "not done. Press to tick" }}"
+        })
+    }
+    let widths: Vec<ui.GridTrack> = []
+    let words = ""
+    for stage in slice.stages {
+        widths.push(.Fr { n: std.num.max<u32>(stage.minutes, 1).to_f32() })
+        // No-break spaces, so that a stage never parts from its time.
+        let pair = stage.label.replace(" ", "\u{a0}")
+        words = if words == "" { pair } else { "${words}\u{a0}· ${pair}" }
+    }
+    let heard = "Oldest first: "
+    for i in 0..slice.nights.len() {
+        let night = slice.nights[i]
+        if i > 0 { heard.push(", ") }
+        heard.push(if night == "on" { "on time" } else if night == "late" { "late" } else { "no data" })
+    }
+    let said = "Open Health"
+    for stat in slice.stats {
+        said.push(", ${stat.value} ${if stat.label == "sleep" { "slept" } else { stat.label.clone() }}")
+    }
+    let held = slice.tasks.len() - shown_tasks(slice, false)
+    Made { tasks, more: "${held} more", widths, stages: words, nights: heard, stats: said }
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
@@ -71,6 +123,7 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         }
         s.pending = move still
         if slice.date != s.slice.date { s.all = false }
+        s.made = make(slice)
         s.slice = move slice
         s.came = true
     }
@@ -88,11 +141,11 @@ priv const ANSWER_MS: i64 = 2000
 /// Tasks shown until "More" is tapped; the next one and the two after it always are.
 priv const ROWS: u64 = 6
 
-priv fn shown_tasks(s: State) -> u64 {
-    let n = s.slice.tasks.len()
-    if s.all { return n }
+priv fn shown_tasks(slice: Slice, all: bool) -> u64 {
+    let n = slice.tasks.len()
+    if all { return n }
     let room = ROWS
-    for i in 0..n { if s.slice.tasks[i].next { room = std.num.max<u64>(room, i + 3) } }
+    for i in 0..n { if slice.tasks[i].next { room = std.num.max<u64>(room, i + 3) } }
     std.num.min<u64>(room, n)
 }
 
@@ -109,7 +162,7 @@ priv fn day_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     v.row("line", ui.Box { gap: 4.0, h: .Fixed { pt: 8.0 }, align: .Center }) { mut v =>
         for i in 0..n {
             let t = s.slice.tasks[i]
-            v.stack("stretch:${t.id}", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 } }) { mut v =>
+            v.stack(s.made.tasks[i].stretch, ui.Box { w: .Fill, h: .Fixed { pt: 8.0 } }) { mut v =>
                 let ran = ui.clamp01(v.spring("ran", if done_now(s, t) { 1.0 } else { 0.0 }, look.r#move))
                 let bed = v.style(ui.Style { bg: .Some(look.ink.with_alpha(0.22)), radius: 1.5 })
                 v.col("bed", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(0.0, 2.5) }) { mut v =>
@@ -163,13 +216,13 @@ priv fn tasks(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     }
     day_line(s, c, mut v)
     v.col("tasks", ui.Box {}) { mut v =>
-        for i in 0..shown_tasks(s) {
+        for i in 0..shown_tasks(s.slice, s.all) {
             let t = s.slice.tasks[i]
             let done = done_now(s, t)
-            let said = "${t.label}, ${t.time}, ${if done { "done. Press to undo" } else if t.next { "next, not done. Press to tick" } else { "not done. Press to tick" }}"
-            v.col("task:${t.id}", ui.Box {}) { mut v =>
+            let made = s.made.tasks[i]
+            v.col(made.key, ui.Box {}) { mut v =>
                 if i > 0 { kit.divider(mut v, look, "line") }
-                kit.row(mut v, look, "row", said, .Tick { id: t.id.clone(), done: !done, date: s.slice.date.clone() }) { mut v =>
+                kit.row(mut v, look, "row", if done { made.done } else { made.open }, .Tick { id: t.id.clone(), done: !done, date: s.slice.date.clone() }) { mut v =>
                     mark(mut v, c, "mark", done, t.next)
                     let tone: kit.Tone = if done { .Soft } else { .Ink }
                     let when: kit.Tone = if t.next && !done { .Accent } else { .Soft }
@@ -187,8 +240,8 @@ priv fn tasks(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             }
         }
     }
-    let held = s.slice.tasks.len() - shown_tasks(s)
-    if held > 0 { kit.button(mut v, look, "show", "${held} more", .Quiet, .More) }
+    let held = s.slice.tasks.len() - shown_tasks(s.slice, s.all)
+    if held > 0 { kit.button(mut v, look, "show", s.made.more, .Quiet, .More) }
     if s.slice.more && held == 0 { kit.text(mut v, look, "more", .Meta, "Later tasks show as these are done.", .Soft) }
 }
 
@@ -197,15 +250,7 @@ priv fn sleep(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let stages = s.slice.stages
     if stages.is_empty() { return }
     let look = c.look
-    let widths: Vec<ui.GridTrack> = []
-    let words = ""
-    for stage in stages {
-        widths.push(.Fr { n: std.num.max<u32>(stage.minutes, 1).to_f32() })
-        // No-break spaces, so that a stage never parts from its time.
-        let pair = stage.label.replace(" ", "\u{a0}")
-        words = if words == "" { pair } else { "${words}\u{a0}· ${pair}" }
-    }
-    v.col("night", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(0.0, 4.0) }) { mut v => night(mut v, look, stages, widths, words) }
+    v.col("night", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(0.0, 4.0) }) { mut v => night(mut v, look, stages, s.made.widths, s.made.stages) }
 }
 
 priv fn night<Msg>(mut v: ui.View<Msg>, look: kit.Look, stages: Vec<Stage>, widths: Vec<ui.GridTrack>, words: str) {
@@ -228,15 +273,9 @@ priv fn night<Msg>(mut v: ui.View<Msg>, look: kit.Look, stages: Vec<Stage>, widt
 priv fn week(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     if !s.slice.nights.is_empty() {
-        let heard = "Oldest first: "
-        for i in 0..s.slice.nights.len() {
-            let night = s.slice.nights[i]
-            if i > 0 { heard.push(", ") }
-            heard.push(if night == "on" { "on time" } else if night == "late" { "late" } else { "no data" })
-        }
         v.stack("nights", ui.Box { w: .Fill, h: .Fixed { pt: 14.0 } }) { mut v =>
             // Unseen words: the marks say each night only to the eye.
-            v.text_box("said", heard, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, look.body.face) }))
+            v.text_box("said", s.made.nights, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, look.body.face) }))
             v.row("week", ui.Box { gap: 10.0, h: .Fixed { pt: 14.0 }, align: .Center }) { mut v =>
                 for i in 0..s.slice.nights.len() {
                     let night = s.slice.nights[i]
@@ -293,15 +332,11 @@ priv fn stat<Msg>(mut v: ui.View<Msg>, look: kit.Look, stat: Stat) {
 
 priv fn stats(s: State, c: next.Ctx, opens: bool, mut v: ui.View<Msg>) {
     let look = c.look
-    let said = "Open Health"
-    for stat in s.slice.stats {
-        said.push(", ${stat.value} ${if stat.label == "sleep" { "slept" } else { stat.label.clone() }}")
-    }
     v.stack("stats", ui.Box { w: .Fill, h: .Hug, min_h: 48.0 }) { mut v =>
         if opens {
             // The words are for TalkBack: unseen, so they don't lie over the numbers.
             let unseen = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, look.body.face) })
-            v.button_box("open", said, .Fill, .Fill, unseen, .OpenHealth)
+            v.button_box("open", s.made.stats, .Fill, .Fill, unseen, .OpenHealth)
         }
         // Very large text takes one number to a line, so none is broken in two.
         if very_large(look) {
