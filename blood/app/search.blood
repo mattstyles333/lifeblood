@@ -130,20 +130,28 @@ pub fn State.rows(s: State) -> str {
 /// What the row at `id` would open now, "" for nothing.
 priv fn State.stands_for(s: State, id: ui.Id) -> str {
     if id == music_id() { return if s.slice.answer.music.is_empty() { "" } else { "music:${s.slice.answer.music}" } }
-    if s.row_of(id) is .Some(row) && row < s.ranked.apps.len() { return "app:${s.ranked.apps[row].key}" }
+    s.app_at(s.row_of(id))
+}
+
+priv fn State.app_at(s: State, place: Option<u64>) -> str {
+    if place is .Some(row) && row < s.ranked.apps.len() { return "app:${s.ranked.apps[row].key}" }
     ""
 }
 
 /// Called once a picture is drawn, so that a press means what was on screen, not what has arrived since.
 pub fn State.drew(mut s: State) {
-    let ids: Vec<ui.Id> = [top_id(), jev_id(), music_id()]
-    for i in 0..s.shown.rest.len() { ids.push(row_id(i)) }
+    // Each row's app is taken by its place: looking every id up again would make all the ids before it, each time.
     let seen: Vec<(u64, str)> = []
-    for id in ids {
-        let what = s.stands_for(id)
-        if !what.is_empty() { seen.push((id.bits, move what)) }
-    }
+    note(mut seen, top_id(), s.app_at(s.shown.top))
+    note(mut seen, jev_id(), s.app_at(s.ranked.rows.get_cloned(s.slice.answer.app)))
+    note(mut seen, music_id(), s.stands_for(music_id()))
+    let rest = rest_id()
+    for i in 0..s.shown.rest.len() { note(mut seen, row_in(rest, i), s.app_at(.Some(s.shown.rest[i]))) }
     s.seen = move seen
+}
+
+priv fn note(mut seen: Vec<(u64, str)>, id: ui.Id, move what: str) {
+    if !what.is_empty() { seen.push((id.bits, move what)) }
 }
 
 pub fn State.came_down(mut s: State, id: ui.Id) {
@@ -234,7 +242,9 @@ fn line_id() -> ui.Id { body_id().child("tabs").child("dock").child("tabs").chil
 fn end_id(end: u64) -> ui.Id { line_id().index(end) }
 fn rows_id() -> ui.Id { pager_id().index(0).child("list") }
 fn top_id() -> ui.Id { rows_id().child("rows").child("first").child("in").child("top").child("go") }
-fn row_id(at: u64) -> ui.Id { rows_id().child("rows").child("rest").index(at).child("in").child("go").child("go") }
+fn rest_id() -> ui.Id { rows_id().child("rows").child("rest") }
+fn row_in(rest: ui.Id, at: u64) -> ui.Id { rest.index(at).child("in").child("go").child("go") }
+fn row_id(at: u64) -> ui.Id { row_in(rest_id(), at) }
 fn jev_id() -> ui.Id { rows_id().child("rows").child("later").child("jev").child("go") }
 fn music_id() -> ui.Id { rows_id().child("rows").child("later").child("music").child("go") }
 fn field_box() -> ui.Id { lift_id().child("line").child("field") }
