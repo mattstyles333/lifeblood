@@ -61,15 +61,23 @@ priv fn lead(c: next.Ctx) -> Option<u64> {
     .None
 }
 
+/// The places of the lines picked for the page, at most four: the owner's first, the rest in order, and World's
+/// working line. Places index `c.model.home.lines`.
+pub struct ShownLines {
+    pub n: u64 = 0
+    pub at: [u64; 4] = [0; 4]
+    pub quote: bool = false
+}
+
 /// Which lines are drawn, in order: the one that needs the owner first, then the rest as they came; three of them, or
 /// fewer at large text.
-pub fn order(s: State, c: next.Ctx) -> Vec<u64> {
-    let list: Vec<u64> = []
-    if !shows(c) { return list }
+priv fn chosen(s: State, c: next.Ctx) -> ShownLines {
+    let out = ShownLines {}
+    if !shows(c) { return out }
     let lines = c.model.home.lines
     let most: u64 = if scale(c) <= 1.3 { 3 } else if scale(c) <= 2.0 { 2 } else { 1 }
     let first = lead(c)
-    if first is .Some(i) { if !s.gone.contains(lines[i].id) { list.push(i) } }
+    if first is .Some(i) { if !s.gone.contains(lines[i].id) { out.at[out.n] = i; out.n += 1 } }
     // In His world the working line has a floor of its own, so it takes no other line's place.
     let own_floor = c.look.stage is .World
     // Every other line that needs the owner comes straight after the first, and stays while a hint is due.
@@ -81,12 +89,19 @@ pub fn order(s: State, c: next.Ctx) -> Vec<u64> {
             if own_floor && lines[i].live {
                 own_floor = false
                 most += 1
-                list.push(i)
-            } else if list.len() < most {
-                list.push(i)
+                out.at[out.n] = i; out.n += 1
+            } else if out.n < most {
+                out.at[out.n] = i; out.n += 1
             }
         }
     }
+    out
+}
+
+pub fn order(s: State, c: next.Ctx) -> Vec<u64> {
+    let list: Vec<u64> = []
+    let picked = chosen(s, c)
+    for i in 0..picked.n { list.push(picked.at[i]) }
     list
 }
 
@@ -272,11 +287,12 @@ priv fn quiet(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line) {
 }
 
 /// The quote steps back for a line that needs the owner, and for any line once text is large.
-pub fn quote_wanted(s: State, c: next.Ctx) -> bool {
-    let shown = order(s, c)
-    let needs = shown.len() > 0 && c.model.home.lines[shown[0]].kind == NEEDS_OWNER
-    !needs && (shown.is_empty() || scale(c) <= 1.3)
+priv fn quote_wanted_shown(s: State, c: next.Ctx, shown: ShownLines) -> bool {
+    let needs = shown.n > 0 && c.model.home.lines[shown.at[0]].kind == NEEDS_OWNER
+    !needs && (shown.n == 0 || scale(c) <= 1.3)
 }
+
+pub fn quote_wanted(s: State, c: next.Ctx) -> bool { quote_wanted_shown(s, c, chosen(s, c)) }
 
 /// Whether the quote's words and who said them stand in `room`, as `home.quote` sets them.
 priv fn quote_fits<Msg>(c: next.Ctx, mut v: ui.View<Msg>, room: f32) -> bool {
@@ -293,16 +309,18 @@ priv fn quote_fits<Msg>(c: next.Ctx, mut v: ui.View<Msg>, room: f32) -> bool {
 /// Where home.blood puts the quote's words.
 priv fn quote_id() -> ui.Id { next.within(.Lines).child("page").child("arrival").child("said").child("margin").child("words") }
 
-/// Which lines, and whether the quote, the last frame really showed: each laid out whole above `floor`. Only ids.
-pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> (Vec<str>, bool) {
-    let ids: Vec<str> = []
-    for i in order(s, c) {
-        let id = c.model.home.lines[i].id
-        if w.rect_of(row_id(id)) is .Some(r) { if r.h > 0.0 && r.y + r.h <= floor + 0.5 { ids.push(id.clone()) } }
+/// Which lines, and whether the quote, the last frame really showed: each laid out whole above `floor`. Only places.
+pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> ShownLines {
+    let out = ShownLines {}
+    let picked = chosen(s, c)
+    for k in 0..picked.n {
+        let at = picked.at[k]
+        let id = c.model.home.lines[at].id
+        if w.rect_of(row_id(id)) is .Some(r) { if r.h > 0.0 && r.y + r.h <= floor + 0.5 { out.at[out.n] = at; out.n += 1 } }
     }
-    let quote = !c.model.home.quote.is_empty() && quote_wanted(s, c) && (c.pet.top == 0.0 || c.pet.quote)
+    out.quote = !c.model.home.quote.is_empty() && quote_wanted_shown(s, c, picked) && (c.pet.top == 0.0 || c.pet.quote)
         && (if w.rect_of(quote_id()) is .Some(r) { r.h > 0.0 && r.y + r.h <= floor + 0.5 } else { false })
-    (move ids, quote)
+    out
 }
 
 /// Where each line shown and the quote were last laid out, for what is drawn over Home.
