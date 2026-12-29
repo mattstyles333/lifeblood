@@ -201,13 +201,26 @@ priv fn under(b: Board, id: ui.Id) -> Option<Row> {
 }
 
 priv fn spoken(r: Row, state: str) -> str {
-    let said = "${r.title}, $state"
+    let sep = ", "
+    let actions = ". Swipe actions: "
+    let n: u64 = r.title.len() + sep.len() + state.len()
+    if r.rush { n += ", rush".len() }
+    if r.project != "" { n += sep.len() + r.project.len() }
+    if r.line != "" { n += sep.len() + r.line.len() }
+    if r.note != "" { n += sep.len() + r.note.len() }
+    if r.since != "" { n += sep.len() + r.since.len() }
+    if r.quick != "" { n += actions.len() + r.quick.len() }
+    let said = ""
+    if n > 23 { std.text.reserve(mut said, n) }
+    said.push(r.title)
+    said.push(sep)
+    said.push(state)
     if r.rush { said.push(", rush") }
-    if r.project != "" { said.push(", ${r.project}") }
-    if r.line != "" { said.push(", ${r.line}") }
-    if r.note != "" { said.push(", ${r.note}") }
-    if r.since != "" { said.push(", ${r.since}") }
-    if r.quick != "" { said.push(". Swipe actions: ${r.quick}") }
+    if r.project != "" { said.push(sep); said.push(r.project) }
+    if r.line != "" { said.push(sep); said.push(r.line) }
+    if r.note != "" { said.push(sep); said.push(r.note) }
+    if r.since != "" { said.push(sep); said.push(r.since) }
+    if r.quick != "" { said.push(actions); said.push(r.quick) }
     said
 }
 

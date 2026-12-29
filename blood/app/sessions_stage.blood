@@ -354,38 +354,73 @@ priv fn grown(look: kit.Look, base: f32) -> f32 {
     if now > most { base * most / now } else { base }
 }
 
+/// Appends `s` with every space turned into a nonbreaking space, without a replacement copy.
+priv fn spaced(mut out: str, s: str) {
+    if s.len() > 23 {
+        let gaps = std.text.count(s, " ")
+        if gaps > 0 { std.text.reserve(mut out, s.len() + gaps) }
+    }
+    let start: u64 = 0
+    loop {
+        let found = try { s.find_from(" ", start)? } catch { std.NotFound { .. } => break }
+        out.push(s[start..found])
+        out.push("\u{a0}")
+        start = found + 1
+    }
+    if start < s.len() { out.push(s[start..s.len()]) }
+}
+
 /// A bold name on two lines at most, its detail, and a quiet state line that breaks only at its dots.
 priv fn said(mut v: ui.View<next.sessions.Msg>, look: kit.Look, r: next.sessions.Row, tone: kit.Tone, lead: bool, live: bool, wide: f32) {
     let l = sized(look, grown(look, name_size(look.stage, lead)), look.body.size)
-    let title = if r.unread { "${r.title} · new" } else { r.title.clone() }
-    let cut = next.lines.fit(mut v, title, l.font(.Title), std.num.max<f32>(wide, 80.0), 2)
+    let fit_wide = std.num.max<f32>(wide, 80.0)
+    let cut = if r.unread {
+        next.lines.fit(mut v, "${r.title} · new", l.font(.Title), fit_wide, 2)
+    } else {
+        next.lines.fit(mut v, r.title, l.font(.Title), fit_wide, 2)
+    }
     kit.text(mut v, l, "title", .Title, cut)
     if r.line != "" { kit.text(mut v, look, "line", if lead { .Body } else { .Meta }, r.line, if tone is .Fail { .Fail } else { .Soft }) }
     if r.note != "" { kit.text(mut v, look, "failed", .Meta, r.note, .Fail) }
 
     // The oldest ask says it by its size and button.
     let state = if live { "Working" } else if tone is .Fail { "Failed" } else if tone is .Accent { if lead { "" } else { "Needs\u{a0}you" } } else { "Done" }
-    let parts: Vec<str> = []
-    if r.rush {
-        parts.push("Rush")
-        if r.since != "" { parts.push("waiting\u{a0}${r.since.replace(" ", "\u{a0}")}") }
-    }
-    if state != "" { parts.push(state.clone()) }
-    if r.project != "" { parts.push(r.project.replace(" ", "\u{a0}")) }
-    if !r.rush && r.since != "" { parts.push(r.since.replace(" ", "\u{a0}")) }
-    if parts.is_empty() { return }
-
     let q = look
     q.body.size = STATE
     if r.rush { q.body.face = look.title.face }
     let font = q.font(.Body)
     let meta = ""
     let widest: f32 = 0.0
-    for p in parts {
-        widest = std.num.max<f32>(widest, v.measure_text(p, font))
-        if meta != "" { meta.push("\u{a0}· ") }
-        meta.push(p)
+    if r.rush {
+        meta.push("Rush")
+        widest = std.num.max<f32>(widest, v.measure_text(meta[0..meta.len()], font))
+        if r.since != "" {
+            meta.push("\u{a0}· ")
+            let at = meta.len()
+            meta.push("waiting\u{a0}")
+            spaced(mut meta, r.since)
+            widest = std.num.max<f32>(widest, v.measure_text(meta[at..meta.len()], font))
+        }
     }
+    if state != "" {
+        if meta.len() > 0 { meta.push("\u{a0}· ") }
+        let at = meta.len()
+        meta.push(state)
+        widest = std.num.max<f32>(widest, v.measure_text(meta[at..meta.len()], font))
+    }
+    if r.project != "" {
+        if meta.len() > 0 { meta.push("\u{a0}· ") }
+        let at = meta.len()
+        spaced(mut meta, r.project)
+        widest = std.num.max<f32>(widest, v.measure_text(meta[at..meta.len()], font))
+    }
+    if !r.rush && r.since != "" {
+        if meta.len() > 0 { meta.push("\u{a0}· ") }
+        let at = meta.len()
+        spaced(mut meta, r.since)
+        widest = std.num.max<f32>(widest, v.measure_text(meta[at..meta.len()], font))
+    }
+    if meta.len() == 0 { return }
     // A word wider than the column is drawn smaller rather than broken.
     let room = wide * 0.92
     if widest > room && widest > 0.0 { q.body.size = STATE * std.num.max<f32>(room / widest, 0.6) }
