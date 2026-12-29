@@ -13,7 +13,7 @@ namespace next
 /// A node of the tree that is a mark: its kind as `OpagentMark.kind`, whether it lies on the app sheet, and the scroll
 /// it is in, if any.
 @derive(Copy)
-pub struct Mark { id: ui.Id, kind: u32, on_sheet: bool, scroll: ui.Id }
+pub struct Mark { id: ui.Id, kind: u32, on_sheet: bool, scroll: ui.Id, slot: u32 }
 
 priv const MARKS: u64 = 12
 priv const HEAD: u64 = 16
@@ -55,7 +55,7 @@ priv fn Frame.scan_stage(mut f: Frame, w: ui.Scene<Msg>) {
             if scroll == ui.NO_KEY && d.kind[at.to_u64()] is ui.engine.Kind.Scroll { scroll = d.id[at.to_u64()] }
             at = d.parent[at.to_u64()]
         }
-        f.marked.push(Mark { id: d.id[i], kind, on_sheet, scroll })
+        f.marked.push(Mark { id: d.id[i], kind, on_sheet, scroll, slot: ui.NO_NODE })
     }
 }
 
@@ -78,6 +78,28 @@ priv fn digits_of(clock: str) -> u32 {
     if !after || seen == 0 { return 0xffffu32 }
     let first = if seen == 1 { 0xf0u32 } else { 0u32 }
     (first + hours) * 256 + minutes
+}
+
+/// The live presented rectangle of mark `i`, reusing the first-match declaration index on this tree.
+priv fn Frame.mark_rect(mut f: Frame, w: ui.Scene<Msg>, i: u64) -> Option<ui.Rect> {
+    let id = f.marked[i].id
+    if id == ui.NO_KEY { return .None }
+    let slot = f.marked[i].slot
+    if slot == ui.NO_NODE {
+        let .Some(u) = w.slab.v.decl.find(id) else { return .None }
+        if u == ui.NO_NODE { return .None }
+        slot = u
+        f.marked[i].slot = u
+    }
+    let u = slot.to_u64()
+    if u >= w.slab.v.decl.len() || w.slab.v.decl.id[u] != id {
+        f.marked[i].slot = ui.NO_NODE
+        return .None
+    }
+    if u >= w.slab.shown.presented.len() || u >= w.slab.shown.id.len() || w.slab.shown.id[u] != id {
+        return .None
+    }
+    .Some(w.slab.shown.presented[u])
 }
 
 /// Whole thousandths and finer, so that a thing at rest is told once.
@@ -145,7 +167,7 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     for i in 0..f.marked.len() {
         if n >= MARKS { break }
         let m = f.marked[i]
-        let .Some(r) = w.rect_of(m.id) else { continue }
+        let .Some(r) = f.mark_rect(w, i) else { continue }
         if !(r.w > 0.0) || !(r.h > 0.0) || r.y >= high || r.y + r.h <= 0.0 { continue }
         let seen = ui.clamp01((std.num.min<f32>(r.x + r.w, wide) - std.num.max<f32>(r.x, 0.0)) / r.w)
         let inside: f32 = 1.0
