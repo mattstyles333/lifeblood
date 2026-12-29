@@ -25,6 +25,18 @@ priv fn level(stage: str) -> f32 {
     if stage == "deep" { 1.0 } else if stage == "rem" { 0.72 } else if stage == "light" { 0.46 } else { 0.18 }
 }
 
+priv fn stage_key(j: u64) -> str {
+    if j == 0 { "deep" } else if j == 1 { "rem" } else if j == 2 { "light" } else { "" }
+}
+
+priv fn level_name(i: u64) -> str {
+    if i == 0 { "Deep" } else if i == 1 { "REM" } else if i == 2 { "Light" } else { "Awake" }
+}
+
+priv fn level_key(i: u64) -> str {
+    if i == 0 { "deep" } else if i == 1 { "rem" } else if i == 2 { "light" } else { "awake" }
+}
+
 /// Room at the end of the nightly chart for the goal's hours.
 priv fn axis(l: kit.Look) -> f32 { l.pt(l.meta.size) * 2.2 }
 
@@ -85,8 +97,8 @@ priv fn series_said(label: str, values: Vec<i64>, range: u64) -> str {
 }
 
 /// The words a screen reader gets for a drawing, unseen under it.
-priv fn said_as<Msg>(mut v: ui.View<Msg>, c: next.Ctx, words: str) {
-    v.text_box("said", words, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, c.look.body.face) }))
+priv fn said_as<Msg>(mut v: ui.View<Msg>, words: str, quiet: ui.StyleId) {
+    v.text_box("said", words, .Fill, .Fill, quiet)
 }
 
 priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
@@ -102,12 +114,12 @@ priv fn slope(mut k: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, base: f3
 }
 
 /// A night with no record of how it went: its length against the goal, and nothing that suggests an order.
-priv fn plain<Msg>(mut v: ui.View<Msg>, c: next.Ctx, asleep: u64, goal: u64, wide: f32, said: str) {
+priv fn plain<Msg>(mut v: ui.View<Msg>, c: next.Ctx, asleep: u64, goal: u64, wide: f32, said: str, quiet: ui.StyleId) {
     let l = c.look
     let per = wide / std.num.max<f32>(asleep.to_f32(), goal.to_f32() * 1.08)
     let mark = goal.to_f32() * per
     v.stack("drawn", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 } }) { mut v =>
-        said_as(mut v, c, said)
+        said_as(mut v, said, quiet)
         v.canvas("plain", ui.Size { w: wide, h: 44.0 }) { mut k, _ =>
             k.line(pt(0.0, 22.0), pt(wide, 22.0), ui.canvas.StrokeStyle { width: 22.0, ink: l.ink.with_alpha(0.08) })
             k.line(pt(0.0, 22.0), pt(asleep.to_f32() * per, 22.0), ui.canvas.StrokeStyle { width: 22.0, ink: l.ink.with_alpha(0.72) })
@@ -119,7 +131,7 @@ priv fn plain<Msg>(mut v: ui.View<Msg>, c: next.Ctx, asleep: u64, goal: u64, wid
 
 /// The night as it went, bedtime to waking: each stage where it happened, as high as it is deep. Time with no known
 /// stage is left empty.
-priv fn phases<Msg>(mut v: ui.View<Msg>, c: next.Ctx, n: Night, wide: f32, said: str) {
+priv fn phases<Msg>(mut v: ui.View<Msg>, c: next.Ctx, n: Night, wide: f32, said: str, quiet: ui.StyleId) {
     let l = c.look
     let (points, band, mist) = material(l)
     let tall: f32 = 312.0
@@ -129,15 +141,14 @@ priv fn phases<Msg>(mut v: ui.View<Msg>, c: next.Ctx, n: Night, wide: f32, said:
     let plot = wide - names
     let per = plot / n.span.to_f32()
     v.stack("drawn", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
-        said_as(mut v, c, said)
+        said_as(mut v, said, quiet)
         // Each level is named at its own height.
-        let words = ["Deep", "REM", "Light", "Awake"]
-        let keys = ["deep", "rem", "light", "awake"]
         let half = l.pt(l.meta.size) * l.meta.line / 2.0
         for i in 0..4 {
-            let ink = if i < 2 { stage_ink(l, keys[i]) } else { l.soft }
-            v.stack_ix(i, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: std.num.max<f32>(base - level(keys[i]) * room - half, 0.0) } }) { mut v =>
-                v.text_box("name", words[i], .Fixed { pt: names }, .Hug, v.style(ui.Style { color: .Some(ink), font: l.font(.Meta) }))
+            let key = level_key(i)
+            let ink = if i < 2 { stage_ink(l, key) } else { l.soft }
+            v.stack_ix(i, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: std.num.max<f32>(base - level(key) * room - half, 0.0) } }) { mut v =>
+                v.text_box("name", level_name(i), .Fixed { pt: names }, .Hug, v.style(ui.Style { color: .Some(ink), font: l.font(.Meta) }))
                 v.decorative()
             }
         }
@@ -145,7 +156,7 @@ priv fn phases<Msg>(mut v: ui.View<Msg>, c: next.Ctx, n: Night, wide: f32, said:
             v.stack("marks", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.canvas("rules", ui.Size { w: plot, h: tall }) { mut k, _ =>
                     for i in 0..4 {
-                        let y = base - level(keys[i]) * room
+                        let y = base - level(level_key(i)) * room
                         k.line(pt(0.0, y), pt(plot, y), ui.canvas.StrokeStyle { width: 1.0, ink: l.ink.with_alpha(0.1) })
                     }
                     k.line(pt(0.0, base + 1.0), pt(plot, base + 1.0), ui.canvas.StrokeStyle { width: 1.0, ink: l.ink.with_alpha(0.35) })
@@ -215,7 +226,7 @@ priv fn phases<Msg>(mut v: ui.View<Msg>, c: next.Ctx, n: Night, wide: f32, said:
 
 /// Every night as one mark against the goal. A night keeps its place from the right, so a change of range slides and
 /// narrows the same marks.
-priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame, said: str) {
+priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame, hours: str, said: str, quiet: ui.StyleId) {
     let l = c.look
     let (points, band, mist) = material(l)
     let tall: f32 = 132.0
@@ -226,8 +237,7 @@ priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame,
     let line = base - std.num.min<f32>(f.goal.to_f32() / f.top, 1.0) * room
     v.col("chart", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
         v.stack("drawn", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
-            said_as(mut v, c, said)
-            let hours = if f.goal % 60 == 0 { "${f.goal / 60}h" } else { duration(f.goal) }
+            said_as(mut v, said, quiet)
             v.stack("goal", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: std.num.max<f32>(line - l.pt(l.meta.size) * l.meta.line / 2.0, 0.0) } }) { mut v =>
                 v.text_box("hours", hours, .Fill, .Hug, v.style(ui.Style { color: .Some(l.soft), font: l.font(.Meta, .Right) }))
                 v.decorative()
@@ -246,13 +256,12 @@ priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame,
                     // Time asleep with no known stage stays its own faint piece.
                     let rest = if staged == 0 { 0 } else { night.asleep.saturating_sub(staged) }
                     let parts: [u64; 4] = [night.deep, night.rem, night.light, rest]
-                    let keys = ["deep", "rem", "light", ""]
                     let y = base
                     for j in 0..4 {
                         let part = if staged == 0 { if j == 0 { 1.0 } else { 0.0 } } else { parts[j].to_f32() / (staged + rest).to_f32() }
                         let h = part * high
                         if h <= 0.5 { continue }
-                        let ink = (if staged == 0 { l.ink.with_alpha(0.72) } else { stage_ink(l, keys[j]) }).scale_alpha(seen)
+                        let ink = (if staged == 0 { l.ink.with_alpha(0.72) } else { stage_ink(l, stage_key(j)) }).scale_alpha(seen)
                         // One stroke a stage, so 30 nights fit one canvas. A column of points has dashes as long as wide.
                         if points > 0.5 {
                             let w = std.num.min<f32>(bar * 0.8, 7.0)
@@ -308,7 +317,7 @@ priv fn labels<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, wide: f32
 }
 
 /// A tile's small series: a bar or a point for each day that has a reading, and nothing for one that hasn't.
-priv fn trend<Msg>(mut v: ui.View<Msg>, c: next.Ctx, values: Vec<i64>, bars: bool, wide: f32, span: f32, range: u64, said: str) {
+priv fn trend<Msg>(mut v: ui.View<Msg>, c: next.Ctx, values: Vec<i64>, bars: bool, wide: f32, span: f32, range: u64, said: str, quiet: ui.StyleId) {
     let l = c.look
     let (points, band, mist) = material(l)
     let large_type = large(c)
@@ -327,7 +336,7 @@ priv fn trend<Msg>(mut v: ui.View<Msg>, c: next.Ctx, values: Vec<i64>, bars: boo
     let floor = v.spring("low", std.num.max<i64>(low, 0).to_f32(), l.r#move)
     let roof = v.spring("high", std.num.max<i64>(high, 1).to_f32(), l.r#move)
     v.stack("trend", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
-        said_as(mut v, c, said)
+        said_as(mut v, said, quiet)
         v.canvas("series", ui.Size { w: wide, h: tall }) { mut k, _ =>
             let n = values.len()
             let before = false
