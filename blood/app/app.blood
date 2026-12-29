@@ -43,6 +43,7 @@ pub struct App {
     /// A touch has just stopped what coasted. It holds until the touch itself comes, or the next frame.
     stopped: bool = false
     reading: bool = false
+    reader_deferred: bool = false
     reader: Vec<u8> = []
     /// Where pages are laid out out of sight to warm their text; only while that is being done.
     scratch: Option<ui.android.Surface<Msg>> = .None
@@ -273,8 +274,17 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
         return 0
     }
     if ev.kind == ui.android.EV_ACCESS {
+        let was_deferred = app.reader_deferred
         app.reading = app.surface.reader_enabled(ev)
-        app.reader.clear()
+        app.reader_deferred = app.reading && ev.b != 0
+        if !app.reading || app.reader_deferred || ev.mods == 0u32 {
+            app.reader.clear()
+        } else {
+            let live = app.surface.inner.window.slab.shown.exiting_from.to_u64()
+            let synced = app.surface.inner.window.slab.v.decl.len() == live
+                && live <= app.surface.inner.window.slab.shown.live_row_len()
+            if was_deferred && !synced { app.reader.clear() } else { app.project_reader() }
+        }
         return 0
     }
     // What these press, no finger came down on.
@@ -654,11 +664,15 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     let dock = app.surface.inner.window.rect_of(place(.Dock))
     let resting = app.frame.sheet == 0.0 && app.frame.page == app.frame.home && app.frame.top_layer() is .None
     Host.set_row(if resting && dock is .Some(r) { pack_rect(r.x, r.y, r.w, r.h) } else { 0 })
-    if app.reading {
-        let actions = app.frame.screens.actions(app.frame.c)
-        app.frame.page_actions(mut actions)
-        app.reader = app.surface.project_reader(actions.view_of())
+    if app.reading && !app.reader_deferred {
+        app.project_reader()
     }
+}
+
+priv fn App.project_reader(mut app: App) {
+    let actions = app.frame.screens.actions(app.frame.c)
+    app.frame.page_actions(mut actions)
+    app.reader = app.surface.project_reader(actions.view_of())
 }
 
 /// Nothing is kept from one start to the next: the shell sends every slice again.

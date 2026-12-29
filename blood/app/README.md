@@ -124,7 +124,7 @@ file is copied again:
   off a focused field once the field's text can't scroll that way, for its own sliders. No screen here has one under a
   field, and the drag would no longer move the cursor, or anything else.
 
-One change of Opagent's own is in `android/host/vulkan_android.c` (with `incomplete` in `vulkan_text_android.[ch]`, `blood_android_vulkan_counts` for `drawn.c` and `scene_jni.c`); keep it
+One change of Opagent's own is in `android/host/vulkan_android.c` (with `incomplete` in `vulkan_text_android.[ch]`, `blood_android_vulkan_counts` for `drawn.c` and `scene_jni.c`, and the repeat-skip guard `!blood_android_vulkan_was_repeat(r)` around `s->view_presented = true` in `android/host/native_activity.c`); keep it
 too. A draw list that is byte for byte the one
 already on screen (same counts, arrays, text bytes and image table generation) is not drawn again: `blood_vk_present`
 answers 1 without recording, acquiring or presenting. A resize (which every new window size goes through), new fonts, a
