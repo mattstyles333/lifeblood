@@ -125,7 +125,7 @@ pub fn Index.set_picks(mut index: Index, picks: Vec<(str, str)>) {
         if index.keys.get_view_str(pick.1) is .Some(row) {
             let from = index.pick_units.len()
             push_folded(mut index.pick_units, pick.0, false)
-            index.picks.push(Pick { text: Span { from, to: index.pick_units.len() }, row: row.to_owned() })
+            index.picks.push(Pick { text: Span { from, to: index.pick_units.len() }, row })
         }
     }
 }
@@ -184,7 +184,7 @@ pub fn Index.suggest(index: Index, dock_keys: Vec<str>, limit: u64, mut rows: Ve
     rows.clear()
     for key in dock_keys {
         if index.keys.get_view_str(key) is .Some(found) {
-            let row = found.to_owned()
+            let row = found
             if rows.len() < limit && !rows.contains(row) { rows.push(row) }
         }
     }
