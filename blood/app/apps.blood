@@ -159,10 +159,8 @@ pub fn undo_bar<Msg>(mut v: ui.View<Msg>, c: next.Ctx, label: str, move undo: Ms
 }
 
 pub fn cell(_s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64, app: next.AppRow, wide: f32, size: f32 = ICON, stand: Stand = Stand {}) {
-    v.stack("shift", ui.Box { w: .Hug, h: .Fill }) { mut v =>
-        v.stack("cell", ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v =>
-            icon(mut v, c, app, size, true, .Launch { app: ui.key(app.key), at: i }, stand)
-        }
+    v.stack("cell", ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v =>
+        icon(mut v, c, app, size, true, .Launch { app: ui.key(app.key), at: i }, stand)
     }
 }
 
@@ -551,7 +549,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
 /// The box of the app at place `at`: in the group, or in the list. A place the group leaves out has none that is drawn.
 priv fn box_id(c: next.Ctx, at: u64, key: str) -> ui.Id {
     let cell = if at < c.model.top { body_id().child("recent").child("of").child("rows").child(key) } else { cell_id(row_of(c, at), key) }
-    cell.child("shift").child("cell")
+    cell.child("cell")
 }
 
 /// The button of the app at place `at`.
