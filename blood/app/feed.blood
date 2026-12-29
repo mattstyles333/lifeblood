@@ -70,19 +70,14 @@ priv const TICK_MS: i64 = 300
 /// Rows shown under the lead until "More" is tapped.
 priv const ROWS: u64 = 5
 
-priv fn cards(s: Slice) -> Vec<Card> {
-    let all: Vec<Card> = []
-    if s.lead.card is .Some(card) { all.push(card.clone()) }
-    for g in s.groups { for card in g.cards { all.push(card.clone()) } }
-    all
-}
-
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.FEED { return false }
     if next.decode<Slice>(data) is .Some(slice) {
-        let here = cards(slice)
         let still: Vec<str> = []
-        for id in s.gone { for card in here { if card.id == id { still.push(id.clone()) } } }
+        for id in s.gone {
+            if slice.lead.card is .Some(card) { if card.id == id { still.push(id.clone()) } }
+            for g in slice.groups { for card in g.cards { if card.id == id { still.push(id.clone()) } } }
+        }
         s.gone = move still
         s.slice = move slice
         s.came = true
@@ -102,12 +97,26 @@ pub fn shown(mut s: State, on: bool) -> bool {
     true
 }
 
-/// The new cards, in the order `cards` has them. Only their ids are copied, as this is asked at every look.
-priv fn fresh(s: Slice) -> Vec<str> {
-    let ids: Vec<str> = []
-    if s.lead.card is .Some(card) { if card.new { ids.push(card.id.clone()) } }
-    for g in s.groups { for card in g.cards { if card.new { ids.push(card.id.clone()) } } }
-    ids
+/// One new card, if it is wholly in view and not already seen or gone.
+priv fn visit<M>(id: str, c: next.Ctx, w: ui.Scene<M>, top: f32, bottom: f32, groups: [Group], mut seen: Vec<str>, gone: Vec<str>, watched: Vec<Watched>, mut next_watched: Vec<Watched>, mut out: next.Out) {
+    if seen.contains(id) || gone.contains(id) { return }
+    let under = list_id().child("lead").child("in").child(key_of(id))
+    let found = w.rect_of(under)
+    if found is .None {
+        for g in groups { if found is .None { found = w.rect_of(list_id().child("group:${g.label}").child("in").child(key_of(id))) } }
+    }
+    let .Some(r) = found else { return }
+    // One taller than the room has been seen when it fills it.
+    let inside = r.h > 0.0 && ((r.y >= top - 1.0 && r.y + r.h <= bottom + 1.0) || (r.y <= top && r.y + r.h >= bottom))
+    if !inside { return }
+    let since = c.now_ns
+    for s in watched { if s.id == id { since = s.since } }
+    if c.now_ns.saturating_sub(since) >= SEEN_NS {
+        seen.push(id.clone())
+        out.send(.FeedSeen { id: id.clone() })
+    } else {
+        next_watched.push(Watched { id: id.clone(), since })
+    }
 }
 
 /// Looks once a frame at which new cards are wholly in view; `clear` says nothing lies over the page. True while a card
@@ -122,24 +131,12 @@ pub fn watch<M>(mut s: State, c: next.Ctx, clear: bool, w: ui.Scene<M>, mut out:
     let top = std.num.max<f32>(area.y, c.top)
     let bottom = std.num.min<f32>(area.y + area.h, c.height - c.bottom)
     let next_watched: Vec<Watched> = []
-    for id in fresh(s.slice) {
-        if s.seen.contains(id) || s.gone.contains(id) { continue }
-        let under = list_id().child("lead").child("in").child(key_of(id))
-        let found = w.rect_of(under)
-        if found is .None {
-            for g in s.slice.groups { if found is .None { found = w.rect_of(list_id().child("group:${g.label}").child("in").child(key_of(id))) } }
-        }
-        let .Some(r) = found else { continue }
-        // One taller than the room has been seen when it fills it.
-        let inside = r.h > 0.0 && ((r.y >= top - 1.0 && r.y + r.h <= bottom + 1.0) || (r.y <= top && r.y + r.h >= bottom))
-        if !inside { continue }
-        let since = c.now_ns
-        for seen in s.watched { if seen.id == id { since = seen.since } }
-        if c.now_ns.saturating_sub(since) >= SEEN_NS {
-            s.seen.push(id.clone())
-            out.send(.FeedSeen { id: id.clone() })
-        } else {
-            next_watched.push(Watched { id: id.clone(), since })
+    if s.slice.lead.card is .Some(card) {
+        if card.new { visit(card.id, c, w, top, bottom, s.slice.groups, mut s.seen, s.gone, s.watched, mut next_watched, mut out) }
+    }
+    for g in s.slice.groups {
+        for card in g.cards {
+            if card.new { visit(card.id, c, w, top, bottom, s.slice.groups, mut s.seen, s.gone, s.watched, mut next_watched, mut out) }
         }
     }
     s.watched = move next_watched

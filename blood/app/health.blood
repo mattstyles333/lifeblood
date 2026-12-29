@@ -310,10 +310,11 @@ priv fn tiles<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, range: u64, span:
     let tall = large(c)
     let words: f32 = 148.0
     let chart = if tall { wide } else { wide - words - c.look.gap }
+    let no_series: Vec<i64> = []
     v.col("trends", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap }) { mut v =>
         for i in 0..all.len() {
             let tile = all[i]
-            let values = s.series.get_cloned(tile.label) ?? []
+            let values = s.series.get_view(tile.label) ?? no_series
             let said = series_said(tile.label, values, range)
             if tall {
                 v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
