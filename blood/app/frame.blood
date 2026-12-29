@@ -380,30 +380,63 @@ pub fn Frame.heard_refused(mut f: Frame, mut w: ui.Scene<Msg>) {
     if f.bare_home() { f.turn_to(mut w, to, 0.0) }
 }
 
+/// Whether `have` holds `want` at `at`, without building a string to compare.
+priv fn key_at(have: str, at: u64, want: str) -> bool {
+    if at + want.len() > have.len() { return false }
+    for i in 0..want.len() { if have.byte(at + i) != want.byte(i) { return false } }
+    true
+}
+
+/// Whether the line, quote and notice key is still the one last told, compared as the shell's string would be.
+priv fn key_same(f: Frame, shown: next.lines.ShownLines, notice: bool, opened: str) -> bool {
+    let have = f.told_drawn
+    let at: u64 = 0
+    for k in 0..shown.n {
+        let id = f.c.model.home.lines[shown.at[k]].id
+        if !key_at(have, at, id) { return false }
+        at += id.len()
+        if !key_at(have, at, "\n") { return false }
+        at += 1
+    }
+    if shown.quote {
+        if !key_at(have, at, "\nquote ") { return false }
+        at += 7
+        let words = f.c.model.home.quote
+        if !key_at(have, at, words) { return false }
+        at += words.len()
+    }
+    if notice {
+        if !key_at(have, at, "\nnotice ") { return false }
+        at += 8
+        if !key_at(have, at, opened) { return false }
+        at += opened.len()
+    }
+    at == have.len()
+}
+
 /// Tells the shell what the frame just drawn showed, once for each change: home's lines and quote while home is at
 /// rest with nothing over it, and the open card's word about an unsure send.
 pub fn Frame.tell_drawn(mut f: Frame, w: ui.Scene<Msg>) {
-    let ids: Vec<str> = []
-    let quote = false
+    let shown = next.lines.ShownLines {}
     let over = false
     for i in 0..LAYERS { if f.drawn[i] && i != Layer.Ringer.rank() { over = true } }
     if !over && f.page == f.home && f.sheet == 0.0 && f.pull(w) < 1.0 && std.f32.abs(f.at(w) - f.home.to_f32()) < 0.002 {
         let floor = if w.rect_of(within(.Playback).child("playback")) is .Some(r) { r.y } else { f.c.height - f.c.bottom - next.dock.HEIGHT }
-        let (seen, said) = next.lines.drawn(f.screens.lines, f.c, w, floor)
-        ids = move seen
-        quote = said
+        shown = next.lines.drawn(f.screens.lines, f.c, w, floor)
     }
     let card = f.screens.docket.at
     let notice = f.open[Layer.Docket.rank()] && f.top_layer() == .Some(Layer.Docket.rank())
         && w.motion.at(layer_id(Layer.Docket.rank()), .Alpha, w.now_ns).x > 0.99
         && (card.kept || card.answer == "unknown" || card.replyState == "unknown" || !card.earlier.is_empty())
+    if key_same(f, shown, notice, card.open) { return }
+    let ids: Vec<str> = []
+    for k in 0..shown.n { ids.push(f.c.model.home.lines[shown.at[k]].id.clone()) }
     let now = ""
     for id in ids { now.push("${id}\n") }
-    if quote { now.push("\nquote ${f.c.model.home.quote}") }
+    if shown.quote { now.push("\nquote ${f.c.model.home.quote}") }
     if notice { now.push("\nnotice ${card.open}") }
-    if now == f.told_drawn { return }
     f.told_drawn = now.clone()
-    f.out.send(.Drawn { lines: move ids, quote, notice })
+    f.out.send(.Drawn { lines: move ids, quote: shown.quote, notice })
 }
 
 /// The sheet waits below a window that ends over the dock's icons, and the dock is drawn over both and never moves: the
@@ -1406,8 +1439,7 @@ pub fn Frame.hold(mut f: Frame, code: i32, data: [u8]) {
             }
         }
     }
-    let kept: Vec<u8> = []
-    for i in 0..data.len() { kept.push(data[i]) }
+    let kept: Vec<u8> = data.to_vec()
     f.held.push(Held { code, data: move kept })
 }
 
