@@ -56,6 +56,8 @@ pub struct State {
     ticked: Vec<str> = []
     /// The page is on screen, so what is on it has arrived.
     open: bool = false
+    /// Whether any card in `slice` has `new == true`.
+    has_new: bool = false
     /// "More" was tapped, this time the page is open.
     all: bool = false
 }
@@ -73,12 +75,22 @@ priv const ROWS: u64 = 5
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.FEED { return false }
     if next.decode<Slice>(data) is .Some(slice) {
+        let has_new = false
+        if slice.lead.card is .Some(card) { if card.new { has_new = true } }
+        if !has_new {
+            for g in slice.groups {
+                if !has_new {
+                    for card in g.cards { if card.new { has_new = true; break } }
+                }
+            }
+        }
         let still: Vec<str> = []
         for id in s.gone {
             if slice.lead.card is .Some(card) { if card.id == id { still.push(id.clone()) } }
             for g in slice.groups { for card in g.cards { if card.id == id { still.push(id.clone()) } } }
         }
         s.gone = move still
+        s.has_new = has_new
         s.slice = move slice
         s.came = true
     }
@@ -126,6 +138,10 @@ pub fn watch<M>(mut s: State, c: next.Ctx, clear: bool, w: ui.Scene<M>, mut out:
     s.last_ns = c.now_ns
     if paused || !clear { s.watched = [] }
     if !clear { return false }
+    if !s.has_new {
+        if !s.watched.is_empty() { s.watched = [] }
+        return false
+    }
     let .Some(area) = w.rect_of(list_id()) else { return false }
     if area.x < -1.0 || area.x + area.w > c.width + 1.0 { s.watched = []; return false }
     let top = std.num.max<f32>(area.y, c.top)
@@ -160,22 +176,28 @@ priv fn words(mut v: ui.View<Msg>, c: next.Ctx, card: Card) {
     v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
         kit.text(mut v, look, "title", .Body, card.title)
         if card.body != "" { kit.text(mut v, look, "body", .Body, card.body, .Soft) }
-        let meta = said(card)
-        if meta != "" { kit.text(mut v, look, "meta", .Meta, meta, .Soft) }
+        if card.new {
+            let meta = said(card)
+            kit.text(mut v, look, "meta", .Meta, meta, .Soft)
+        } else if card.meta != "" {
+            kit.text(mut v, look, "meta", .Meta, card.meta, .Soft)
+        }
     }
 }
 
+priv fn tick_style<Msg>(mut v: ui.View<Msg>, look: kit.Look) -> ui.StyleId {
+    let none = ui.Color.clear()
+    v.style(ui.Style {
+        bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(look.ink.with_alpha(0.14))
+        color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+        radius: kit.TOUCH * 0.5
+        font: ui.Font.sized(1.0, look.body.face)
+    })
+}
+
 /// Done, as Day's round tick.
-priv fn tick(s: State, mut v: ui.View<Msg>, c: next.Ctx, card: Card) {
-    let look = c.look
+priv fn tick(s: State, mut v: ui.View<Msg>, c: next.Ctx, card: Card, st: ui.StyleId) {
     v.stack("done", ui.Box.fixed(kit.TOUCH, kit.TOUCH)) { mut v =>
-        let none = ui.Color.clear()
-        let st = v.style(ui.Style {
-            bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(look.ink.with_alpha(0.14))
-            color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
-            radius: kit.TOUCH * 0.5
-            font: ui.Font.sized(1.0, look.body.face)
-        })
         v.button_box("hit", "Done, ${card.title}", .Fill, .Fill, st, .Done { id: card.id.clone() })
         v.col("at", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
             next.day.mark(mut v, c, "mark", s.ticked.contains(card.id), false)
@@ -184,7 +206,7 @@ priv fn tick(s: State, mut v: ui.View<Msg>, c: next.Ctx, card: Card) {
 }
 
 /// A row opens on a tap, when there is something to open; its tick lies at its end.
-priv fn draw_row(s: State, mut v: ui.View<Msg>, c: next.Ctx, card: Card) {
+priv fn draw_row(s: State, mut v: ui.View<Msg>, c: next.Ctx, card: Card, tick_st: ui.StyleId) {
     v.row("line", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         let room = std.num.max<f32>(0.0, c.width - c.look.page_pad * 2.0 - kit.TOUCH - 8.0)
         v.col("open", ui.Box { w: .Fixed { pt: room } }) { mut v =>
@@ -194,12 +216,12 @@ priv fn draw_row(s: State, mut v: ui.View<Msg>, c: next.Ctx, card: Card) {
                 v.col("still", ui.Box { pad: ui.Insets.xy(0.0, 8.0) }) { mut v => words(mut v, c, card) }
             }
         }
-        tick(s, mut v, c, card)
+        tick(s, mut v, c, card, tick_st)
     }
 }
 
 /// The lead's words, the one biggest thing on the page, over its open button and its tick.
-priv fn draw_first(s: State, mut v: ui.View<Msg>, c: next.Ctx, card: Card) {
+priv fn draw_first(s: State, mut v: ui.View<Msg>, c: next.Ctx, card: Card, tick_st: ui.StyleId) {
     let look = c.look
     let f = look.font(.Title)
     // Very large text is big enough as it is.
@@ -212,28 +234,32 @@ priv fn draw_first(s: State, mut v: ui.View<Msg>, c: next.Ctx, card: Card) {
         v.text_box("title", card.title, .Fill, .Hug, big)
         v.describe_heading()
         if card.body != "" { kit.text(mut v, look, "body", .Body, card.body, .Soft) }
-        let meta = said(card)
-        if meta != "" { kit.text(mut v, look, "meta", .Meta, meta, .Soft) }
+        if card.new {
+            let meta = said(card)
+            kit.text(mut v, look, "meta", .Meta, meta, .Soft)
+        } else if card.meta != "" {
+            kit.text(mut v, look, "meta", .Meta, card.meta, .Soft)
+        }
     }
     v.row("acts", ui.Box { gap: 8.0, align: .Center, min_h: kit.TOUCH }) { mut v =>
         if card.action != "" { kit.button(mut v, look, "act", card.action, .Quiet, .Act { id: card.id.clone() }, .Hug) }
         v.spacer("space", .Fill, .Fixed { pt: 1.0 })
-        tick(s, mut v, c, card)
+        tick(s, mut v, c, card, tick_st)
     }
 }
 
-priv fn draw_lead(s: State, c: next.Ctx, mut v: ui.View<Msg>, open: f32) {
+priv fn draw_lead(s: State, c: next.Ctx, mut v: ui.View<Msg>, open: f32, glide_st: ui.StyleId, tick_st: ui.StyleId) {
     let lead = s.slice.lead
     if lead.card is .Some(card) { if s.gone.contains(card.id) { return } }
-    v.col("lead", ui.Box { style: glide(mut v, c) }) { mut v =>
+    v.col("lead", ui.Box { style: glide_st }) { mut v =>
         kit.enter(mut v, c.look, "in", 0, open) { mut v =>
             if lead.card is .Some(card) {
                 v.col(key_of(card.id), ui.Box {}) { mut v =>
                     // Only one that asks for a press takes the accent's edge.
                     if card.action != "" {
-                        kit.ask_panel(mut v, c.look, "ask_panel") { mut v => draw_first(s, mut v, c, card) }
+                        kit.ask_panel(mut v, c.look, "ask_panel") { mut v => draw_first(s, mut v, c, card, tick_st) }
                     } else {
-                        kit.panel(mut v, c.look, "ask_panel") { mut v => draw_first(s, mut v, c, card) }
+                        kit.panel(mut v, c.look, "ask_panel") { mut v => draw_first(s, mut v, c, card, tick_st) }
                     }
                 }
             } else {
@@ -255,7 +281,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     kit.page_ground(mut v, look, "ground")
     v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: kit.HEAD_TOP, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
         let open = v.spring("open", if s.open { 1.0 } else { 0.0 }, look.enter)
-        let day = if s.slice.heading == "" { "Feed" } else { s.slice.heading.clone() }
+        let day = if s.slice.heading == "" { "Feed" } else { s.slice.heading }
         let bare = s.slice.why != ""
         // With nothing under it but why, the heading is the other pages'.
         kit.heading(mut v, look, "head", if bare { .Title } else { .Body }, day, if bare { .Ink } else { .Soft })
@@ -264,35 +290,40 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             kit.text(mut v, look, "why", .Body, s.slice.why, .Soft)
             return
         }
-        draw_lead(s, c, mut v, open)
+        let glide_st = glide(mut v, c)
+        let tick_st = tick_style(mut v, look)
+        draw_lead(s, c, mut v, open, glide_st, tick_st)
         if s.slice.failed { kit.button(mut v, look, "retry", "Try again", .Quiet, .Retry) }
         let room = if s.all { 1000u64 } else { ROWS }
         let place = 0u64
         let held = 0u64
         let at = 1u64
         for g in s.slice.groups {
-            let shown: Vec<Card> = []
+            let take = 0u64
             for card in g.cards {
                 if s.gone.contains(card.id) { continue }
-                if place < room { shown.push(card.clone()); place += 1 } else { held += 1 }
+                if place < room { take += 1; place += 1 } else { held += 1 }
             }
-            if shown.is_empty() { continue }
-            v.col("group:${g.label}", ui.Box { pad: ui.Insets { top: look.gap }, style: glide(mut v, c) }) { mut v =>
+            if take == 0 { continue }
+            v.col("group:${g.label}", ui.Box { pad: ui.Insets { top: look.gap }, style: glide_st }) { mut v =>
                 kit.enter(mut v, look, "in", at, open) { mut v =>
                     kit.text(mut v, look, "label", .Meta, g.label, .Soft)
                     v.describe_heading()
-                    for i in 0..shown.len() {
-                        let card = shown[i]
-                        v.col(key_of(card.id), ui.Box { gap: 4.0, style: glide(mut v, c) }) { mut v =>
-                            if i > 0 { kit.divider(mut v, look, "line") }
-                            draw_row(s, mut v, c, card)
+                    let drawn = 0u64
+                    for card in g.cards {
+                        if drawn == take { break }
+                        if s.gone.contains(card.id) { continue }
+                        v.col(key_of(card.id), ui.Box { gap: 4.0, style: glide_st }) { mut v =>
+                            if drawn > 0 { kit.divider(mut v, look, "line") }
+                            draw_row(s, mut v, c, card, tick_st)
                         }
+                        drawn += 1
                     }
                 }
             }
             at += 1
         }
-        v.col("end", ui.Box { gap: look.gap, style: glide(mut v, c) }) { mut v =>
+        v.col("end", ui.Box { gap: look.gap, style: glide_st }) { mut v =>
             if held > 0 { kit.button(mut v, look, "show", "${held} more", .Quiet, .More) }
             if !s.slice.groups.is_empty() && held == 0 { kit.text(mut v, look, "words", .Meta, "That’s everything.", .Soft) }
             if s.slice.read != "" { kit.text(mut v, look, "read", .Meta, s.slice.read, if s.slice.failed { .Fail } else { .Soft }) }
