@@ -118,7 +118,14 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
 
 /// Which apps the rows stand for now, in order: a press on a row that has changed means nothing.
 pub fn State.rows(s: State) -> str {
+    let n: u64 = 0
+    if s.shown.top is .Some(row) { if row < s.ranked.apps.len() { n += s.ranked.apps[row].key.len() } }
+    for row in s.shown.rest {
+        n += 1
+        if row < s.ranked.apps.len() { n += s.ranked.apps[row].key.len() }
+    }
     let all = ""
+    std.text.reserve(mut all, n)
     if s.shown.top is .Some(row) { if row < s.ranked.apps.len() { all.push(s.ranked.apps[row].key) } }
     for row in s.shown.rest {
         all.push("\n")
@@ -206,8 +213,8 @@ priv fn State.refresh(mut s: State, typed: str) {
 /// letters at once, as a paste brings. A keyboard that is still writing a word changes it a letter or a few at a time.
 priv fn at_rest(old: str, new: str) -> bool {
     if new.is_empty() { return true }
-    let a = std.bytes.of_str(old).view_of()
-    let b = std.bytes.of_str(new).view_of()
+    let a: [u8] = old
+    let b: [u8] = new
     let most = std.num.min<u64>(a.len(), b.len())
     let head: u64 = 0
     loop {

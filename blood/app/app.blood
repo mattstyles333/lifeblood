@@ -114,10 +114,12 @@ needs { Host, Wall, ui.WindowHost } {
         let _ = kit.fonts(handle)
     }
     // Either of these may rebuild Search's list under a finger that has just come down on a row.
-    let rows = app.frame.screens.search.rows()
+    // Only a watched press, or a down that may start one, can be forgotten.
+    let watched = app.frame.finger.mode is .Watch || ev.kind == ui.engine.EV_DOWN
+    let rows = if watched { app.frame.screens.search.rows() } else { "" }
     let more = app.take(handle, ev, text)
     app.frame.obey(mut app.surface.inner.window)
-    if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
+    if watched && rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
     // A hold in Settings and the row in About both change it; the meter starts again when it is turned on.
     let counting: u32 = if app.frame.c.counting { 1 } else { 0 }
     if Host.counting() != counting {
@@ -144,10 +146,14 @@ priv fn App.reply(app: App, more: u32) -> u32 {
 priv fn App.send(mut app: App) needs { Host } {
     app.frame.tell_page()
     app.say()
-    for command in app.frame.out.take_commands() { let _ = Host.command(std.bytes.of_str(command.json()).view_of()) }
+    for command in app.frame.out.take_commands() {
+        let json = command.json()
+        let _ = Host.command(json)
+    }
     for (key, from) in app.frame.out.take_launches() {
         let at = if app.surface.inner.window.rect_of(from) is .Some(r) { r } else { ui.Rect.zero() }
-        let _ = Host.command(std.bytes.of_str(Command.Launch { key: key.clone(), at }.json()).view_of())
+        let json = Command.Launch { key: key.clone(), at }.json()
+        let _ = Host.command(json)
     }
 }
 
@@ -410,7 +416,8 @@ priv fn App.apply(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64)
     }
     next.ringer.expire(mut app.frame.screens.ringer, now_ns)
     let said = app.frame.screens.ringer.n
-    let rows = app.frame.screens.search.rows()
+    let watched = app.frame.finger.mode is .Watch
+    let rows = if watched { app.frame.screens.search.rows() } else { "" }
     let own = app.frame.screens.read(code, data, app.frame.c.model, shared)
     if app.frame.screens.docket.rewrite(app.frame.c.fields.text("reply")) is .Some(words) {
         app.frame.out.go(.Write { field: "reply", text: words })
@@ -419,7 +426,7 @@ priv fn App.apply(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64)
         next.ringer.began(mut app.frame.screens.ringer, now_ns)
         app.ringing = true
     }
-    if (shared && (code == APPS || code == DOCK || code == GRID)) || rows != app.frame.screens.search.rows() {
+    if watched && ((shared && (code == APPS || code == DOCK || code == GRID)) || rows != app.frame.screens.search.rows()) {
         app.frame.forget_press(mut app.surface.inner.window)
     }
     if (code == PAGES || code == PET) && shared { app.frame.arrange(mut app.surface.inner.window) }
@@ -576,11 +583,12 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.finger_tick(ev.t_ns)
     app.frame.toy_step(mut app.surface.inner.window)
     if app.frame.due(app.surface.inner.window) { app.flush(handle, app.surface.inner.window.now_ns) }
-    let rows = app.frame.screens.search.rows()
+    let watched = app.frame.finger.mode is .Watch
+    let rows = if watched { app.frame.screens.search.rows() } else { "" }
     let (redraw, again) = app.frame.screens.beat(app.frame.c, mut app.frame.out)
     if redraw { app.surface.inner.window.invalidate() }
     app.frame.obey(mut app.surface.inner.window)
-    if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
+    if watched && rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
     app.frame.retint(mut app.surface.inner.window, ev.t_ns)
     if app.ringing {
         app.ringing = next.ringer.running(app.frame.screens.ringer, app.frame.c.now_ns)
