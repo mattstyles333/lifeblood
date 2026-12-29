@@ -31,6 +31,13 @@ BLOOD_ANDROID_EXPORT const BloodAndroidRendererOps *blood_android_vulkan_rendere
 BloodAndroidRenderer *blood_android_vulkan_create_view(ANativeWindow *, uint32_t, uint32_t, float,
                                                        bool encoded, bool translucent);
 
+// Returns and resets blocking Vulkan wait nanoseconds (fence waits, swapchain
+// acquire, and present) accumulated on `r` since the previous call.
+uint64_t blood_android_vulkan_take_wait_ns(BloodAndroidRenderer *r);
+
+// Whether the last call to `present` skipped drawing because the draw list was unchanged.
+bool blood_android_vulkan_was_repeat(const BloodAndroidRenderer *r);
+
 // Set the process-wide `JavaVM` used to initialize the JNI text backend for subsequent
 // renderer creations (mutex-protected). Calling this explicitly (including with `NULL`)
 // pins the choice and prevents `on_activity_create` from overwriting it automatically;

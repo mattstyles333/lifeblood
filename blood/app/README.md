@@ -61,12 +61,12 @@ pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>)   
   dropped on purpose, and never logged.
 - Nothing of a slice, a text or a command is ever logged.
 
-By hand, with Blood 0.0.25 and an Android NDK (`ANDROID_NDK_HOME`):
+By hand, with Blood 0.0.26 and an Android NDK (`ANDROID_NDK_HOME`):
 
 ```bash
-~/.blood/toolchains/v0.0.25/blood pkg fetch
-~/.blood/toolchains/v0.0.25/blood check .
-~/.blood/toolchains/v0.0.25/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
+~/.blood/toolchains/v0.0.26/blood pkg fetch
+~/.blood/toolchains/v0.0.26/blood check .
+~/.blood/toolchains/v0.0.26/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
 ```
 
 ## A picture on a desk
@@ -102,7 +102,7 @@ remake only those; "Day and night" shows `cast.webp`.
 
 ## Blood's own files
 
-Copied unchanged from github.com/anomalyco/blood at tag `v0.0.25` (commit `427981f4`), under the MIT licence in
+Copied unchanged from github.com/anomalyco/blood at tag `v0.0.26` (commit `5e39bf1d`), under the MIT licence in
 `LICENSE-blood`. A Blood manifest can't compile C from outside its own package, so they have to be here:
 
 - `android/` from `pkg/ui/android/` (`AndroidApp.h`, and `host/` without its tests, shader sources and `bootstrap_android.c`)
@@ -124,7 +124,7 @@ file is copied again:
   off a focused field once the field's text can't scroll that way, for its own sliders. No screen here has one under a
   field, and the drag would no longer move the cursor, or anything else.
 
-One change of Opagent's own is in `android/host/vulkan_android.c` (with `incomplete` in `vulkan_text_android.[ch]`, `blood_android_vulkan_counts` for `drawn.c` and `scene_jni.c`); keep it
+One change of Opagent's own is in `android/host/vulkan_android.c` (with `incomplete` in `vulkan_text_android.[ch]`, `blood_android_vulkan_counts` for `drawn.c` and `scene_jni.c`, and the repeat-skip guard `!blood_android_vulkan_was_repeat(r)` around `s->view_presented = true` in `android/host/native_activity.c`); keep it
 too. A draw list that is byte for byte the one
 already on screen (same counts, arrays, text bytes and image table generation) is not drawn again: `blood_vk_present`
 answers 1 without recording, acquiring or presenting. A resize (which every new window size goes through), new fonts, a

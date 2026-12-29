@@ -101,6 +101,9 @@ org/bloodlang/ui/BloodView event (JIIIIJ[B[ZZ)I native
 org/bloodlang/ui/BloodView readerState (J)[B native
 org/bloodlang/ui/BloodView editorState (J)[B native
 org/bloodlang/ui/BloodView save (J)[B native
+org/bloodlang/ui/BloodView lastFrameWaitNs (J)J native
+org/bloodlang/ui/BloodView nextWakeDelayNs (J)J native
+org/bloodlang/ui/BloodView frameRateHint (J)J native
 '
   : > "$work/dex"
   for dex in "$work"/classes*.dex; do
