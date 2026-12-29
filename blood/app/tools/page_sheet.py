@@ -6,8 +6,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 BLOOD_DIR = HERE.parents[1]
 REPO = BLOOD_DIR.parent
 HOME = pathlib.Path.home()
-INSTALLED = HOME / ".blood/toolchains/v0.0.25/blood"
-BLOOD = os.environ.get("OPAGENT_BLOOD", str(INSTALLED if INSTALLED.exists() else HOME / ".local/opt/blood-0.0.25/blood"))
+INSTALLED = HOME / ".blood/toolchains/v0.0.26/blood"
+BLOOD = os.environ.get("OPAGENT_BLOOD", str(INSTALLED if INSTALLED.exists() else HOME / ".local/opt/blood-0.0.26/blood"))
 KIT = pathlib.Path(os.environ.get("DESK_KIT", HOME / ".cache/opagent-desk"))
 WORK = pathlib.Path("/tmp/opencode/desk") / hashlib.sha1(str(REPO).encode()).hexdigest()[:10]
 # Each look and its scene's number, from the theme table.
@@ -109,6 +109,7 @@ def build(scene):
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.android", source: .Blood, allow_ffi: true },
         Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "motion", source: .Blood },
         Dep { name: "kit", source: .Path { path: "../kit" } },
         Dep { name: "core", source: .Path { path: "../core" } },
     ]
