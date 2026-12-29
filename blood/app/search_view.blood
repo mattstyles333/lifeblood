@@ -32,7 +32,7 @@ priv fn ems(words: str) -> (f32, f32) {
     let all: f32 = 0.0
     let longest: f32 = 0.0
     let word: f32 = 0.0
-    let bytes = std.bytes.of_str(words).view_of()
+    let bytes: [u8] = words
     for i in 0..bytes.len() {
         let b = bytes[i]
         if (b & 192u8) == 128u8 { continue }
@@ -265,7 +265,7 @@ priv fn on_words(s: State) -> bool { s.slice.mic == "listening" || !s.slice.note
 
 priv fn initial(label: str) -> str {
     if label.is_empty() { return "" }
-    let (_, step) = ui.utf8_scalar(std.bytes.of_str(label).view_of(), 0, label.len())
+    let (_, step) = ui.utf8_scalar(label, 0, label.len())
     "${label[0..step]}"
 }
 
