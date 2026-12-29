@@ -23,6 +23,7 @@ extern service Host {
     fn set_panels(values: [f32]) = "next_set_panels"
     /// What the stages draw, 88 numbers as `next_set_stage` in scene_jni.c reads them.
     fn set_stage(values: [f32]) = "next_set_stage"
+    fn set_wake_delay(handle: u64, delay_ns: i64) = "blood_android_set_wake_delay"
 }
 
 /// Between warming steps, and after a touch before the next one.
@@ -93,7 +94,7 @@ pub fn close(handle: u64) -> bool { std.hot.try_box_drop<App>(handle) }
 
 @export("blood_android_event")
 pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32
-needs { Host, Wall, ui.WindowHost, ui.AndroidViewHost } {
+needs { Host, Wall, ui.WindowHost } {
     let .Some(app) = std.hot.try_box_take<App>(handle) else { return 0 }
     defer { std.hot.box_put<App>(handle, move app) }
     app.dispatch(handle, ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }, reduce_motion, text)
@@ -101,7 +102,7 @@ needs { Host, Wall, ui.WindowHost, ui.AndroidViewHost } {
 
 /// Everything one event does; `tools/ui_frames.py` calls it on a desk.
 fn App.dispatch(mut app: App, handle: u64, ev: ui.engine.HostEvent, reduce_motion: bool, text: [u8]) -> u32
-needs { Host, Wall, ui.WindowHost, ui.AndroidViewHost } {
+needs { Host, Wall, ui.WindowHost } {
     let now_ns = ev.t_ns
     // No frame comes while nothing moves, so a press is timed by its own event: TalkBack's two taps are compared by it.
     // The 800 ms of a finger's hold run on a timer of the window's clock, which this leaves alone.
@@ -130,46 +131,32 @@ needs { Host, Wall, ui.WindowHost, ui.AndroidViewHost } {
         app.frame.out.send(.Numbers { on: app.frame.c.counting })
     }
     app.send()
-    app.reply(handle, more)
+    let flags = app.reply(more)
+    let delay: i64 = -1i64
+    if (flags & ui.android.REQ_WANTS_FRAME) != 0u32 {
+        delay = 0i64
+    } else if app.warming() {
+        let now = app.frame.c.now_ns
+        if app.warm_after == 0u64 || app.warm_after <= now || (app.warm_after - now) < 1_000_000u64 {
+            flags = flags | ui.android.REQ_WANTS_FRAME
+            delay = 0i64
+        } else {
+            let rem = app.warm_after - now
+            delay = if rem > 0x7FFF_FFFF_FFFF_FFFFu64 { std.i64.MAX } else { rem.to_i64() }
+        }
+    }
+    Host.set_wake_delay(handle, delay)
+    flags
 }
 
 /// What the shell is told after every event, with `more` bits that only this one asks for.
-priv fn App.reply(app: App, handle: u64, more: u32) -> u32 needs { ui.AndroidViewHost } {
+priv fn App.reply(app: App, more: u32) -> u32 {
     let bytes: u32 = if app.field() is .Some((i, _)) { app.frame.c.fields.budget(i) } else { 0 }
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
-    // `view_requests` clears `REQ_WANTS_FRAME` when only a future `Cmds.after` / `Scene.later` timer (>= 1 ms) is pending
-    // and reports both the wake delay and frame-rate hint to `BloodView`.
-    let base = app.surface.view_requests(handle, bytes, false)
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame, and a dismissal until it is settled.
-    let wait_now = app.frame.finger.taps.waiting()
-        || app.frame.turning
-        || app.frame.busy
-        || app.frame.gliding()
-        || app.ringing
-        || app.frame.c.pet.measuring
-        || next.lines.waiting(app.frame.screens.lines)
-        || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle)
-    let warm_now = false
-    if !wait_now && (base & ui.android.REQ_WANTS_FRAME) == 0u32 && (more & ui.android.REQ_WANTS_FRAME) == 0u32 && app.warming() {
-        if app.warm_after == 0u64 || app.frame.c.now_ns >= app.warm_after || (app.warm_after - app.frame.c.now_ns) < 1_000_000u64 {
-            warm_now = true
-        } else {
-            let rem = app.warm_after - app.frame.c.now_ns
-            let warm_delay = if rem > 0x7FFF_FFFF_FFFF_FFFFu64 { std.i64.MAX } else { rem.to_i64() }
-            let surf_delay = app.surface.next_wake_delay_ns()
-            if surf_delay < 0i64 || warm_delay < surf_delay {
-                ui.AndroidViewHost.set_wake_delay(handle, warm_delay)
-            }
-        }
-    }
-    let wait = if wait_now || warm_now {
-        ui.AndroidViewHost.set_wake_delay(handle, 0i64)
-        ui.android.REQ_WANTS_FRAME
-    } else {
-        0u32
-    }
-    base | back | wait | more
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.frame.gliding() || app.ringing || app.frame.c.pet.measuring || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    app.surface.requests(bytes, false) | back | wait | more
 }
 
 /// Each command and launch leaves the queue before it is sent, so nothing is sent twice.
