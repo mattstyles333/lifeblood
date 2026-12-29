@@ -23,6 +23,7 @@ extern service Host {
     fn set_panels(values: [f32]) = "next_set_panels"
     /// What the stages draw, 88 numbers as `next_set_stage` in scene_jni.c reads them.
     fn set_stage(values: [f32]) = "next_set_stage"
+    fn set_wake_delay(handle: u64, delay_ns: i64) = "blood_android_set_wake_delay"
 }
 
 /// Between warming steps, and after a touch before the next one.
@@ -130,7 +131,22 @@ needs { Host, Wall, ui.WindowHost } {
         app.frame.out.send(.Numbers { on: app.frame.c.counting })
     }
     app.send()
-    app.reply(more)
+    let flags = app.reply(more)
+    let delay: i64 = -1i64
+    if (flags & ui.android.REQ_WANTS_FRAME) != 0u32 {
+        delay = 0i64
+    } else if app.warming() {
+        let now = app.frame.c.now_ns
+        if app.warm_after == 0u64 || app.warm_after <= now || (app.warm_after - now) < 1_000_000u64 {
+            flags = flags | ui.android.REQ_WANTS_FRAME
+            delay = 0i64
+        } else {
+            let rem = app.warm_after - now
+            delay = if rem > 0x7FFF_FFFF_FFFF_FFFFu64 { std.i64.MAX } else { rem.to_i64() }
+        }
+    }
+    Host.set_wake_delay(handle, delay)
+    flags
 }
 
 /// What the shell is told after every event, with `more` bits that only this one asks for.
@@ -139,7 +155,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame, and a dismissal until it is settled.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.frame.gliding() || app.ringing || app.frame.c.pet.measuring || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) || app.warming() { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.frame.gliding() || app.ringing || app.frame.c.pet.measuring || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 

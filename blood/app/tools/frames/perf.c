@@ -40,3 +40,9 @@ void desk_record(int32_t on) {
     char said[16];
     if (write(pipe, on ? "enable\n" : "disable\n", on ? 7 : 8) < 0 || read(ack, said, sizeof said) <= 0) pipe = -1;
 }
+
+// Desk stub for Host.set_wake_delay.
+void blood_android_set_wake_delay(uint64_t host, int64_t delay_ns) {
+    (void)host;
+    (void)delay_ns;
+}
