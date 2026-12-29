@@ -201,8 +201,13 @@ internal object HubProtocol {
         MessageDigest.getInstance("SHA-256").digest(address.encodeToByteArray()),
     )
 
+    fun encodeRequest(body: JsonObject): ByteArray = body.toString().toByteArray(Charsets.UTF_8)
+
     /** The request line count is bounded; an oversized snapshot is dropped rather than the sync. */
-    fun requestSizeOk(body: JsonObject): Boolean = body.toString().toByteArray(Charsets.UTF_8).size <= MAX_REQUEST_BYTES
+    fun encodeRequestIfFits(body: JsonObject): ByteArray? {
+        val bytes = encodeRequest(body)
+        return if (bytes.size <= MAX_REQUEST_BYTES) bytes else null
+    }
 
     fun asObject(element: JsonElement?): JsonObject? = element as? JsonObject
 

@@ -643,23 +643,26 @@ internal class HubSync(
                 )
             var sentEvents = events
             var sentSnapshot = currentSnapshot
-            var request = buildRequest(currentSnapshot, sentEvents)
             // The 256 KB request limit counts acks and events as well as the snapshot: drop the
             // snapshot first, then keep only the oldest events that fit (the rest stay queued).
-            if (!HubProtocol.requestSizeOk(request)) {
-                sentSnapshot = null
-                request = buildRequest(null, sentEvents)
+            var requestBytes = HubProtocol.encodeRequestIfFits(buildRequest(currentSnapshot, sentEvents))
+            if (requestBytes == null) {
+                if (sentSnapshot != null) {
+                    sentSnapshot = null
+                    requestBytes = HubProtocol.encodeRequestIfFits(buildRequest(null, sentEvents))
+                }
+                while (requestBytes == null && sentEvents.isNotEmpty()) {
+                    var count = sentEvents.size * 3 / 4
+                    if (count >= sentEvents.size) count = sentEvents.size - 1
+                    sentEvents = events.take(count.coerceAtLeast(0))
+                    requestBytes = HubProtocol.encodeRequestIfFits(buildRequest(null, sentEvents))
+                }
             }
-            while (!HubProtocol.requestSizeOk(request) && sentEvents.isNotEmpty()) {
-                var count = sentEvents.size * 3 / 4
-                if (count >= sentEvents.size) count = sentEvents.size - 1
-                sentEvents = events.take(count.coerceAtLeast(0))
-                request = buildRequest(null, sentEvents)
-            }
+            val finalBytes = requestBytes ?: HubProtocol.encodeRequest(buildRequest(null, sentEvents))
             // Disconnected while the request was being made: nothing is sent.
             if (expectedGeneration != generation) return HubSyncOutcome.NotConfigured
             requestStartMs = SystemClock.elapsedRealtime()
-            val reply = client.sync(address, token, request.toString())
+            val reply = client.sync(address, token, finalBytes)
             when (reply) {
                 is HubPost.Ok -> {
                     // Disconnected (or a new hub connected) while this sync was in flight: apply nothing.

@@ -86,7 +86,7 @@ internal class HubClient(
         }
     }
 
-    suspend fun sync(base: String, token: String, requestBody: String): HubPost {
+    suspend fun sync(base: String, token: String, requestBody: ByteArray): HubPost {
         val request = try {
             Request.Builder()
                 .url(base + "/v1/sync")
