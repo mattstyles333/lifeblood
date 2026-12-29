@@ -83,8 +83,11 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, 
         bg: .Some(clear), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0)),
         border_w: c.look.press_edge, border: .Some(clear), pressed_border: .Some(c.look.ink.with_alpha(0.8 * c.look.press_edge)),
     })
-    let label = if app.paused { "${app.label}, paused" } else { app.label.clone() }
-    v.button_box("go", label, .Fill, .Fill, go, move press)
+    if app.paused {
+        v.button_box("go", "${app.label}, paused", .Fill, .Fill, go, move press)
+    } else {
+        v.button_box("go", app.label, .Fill, .Fill, go, move press)
+    }
     if stand.shadow {
         // What it rests on the page by: under the picture, and gone with it as it lifts.
         v.col("contact", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { top: stand.top + size - 5.0 } }) { mut v =>
@@ -124,7 +127,11 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, 
             v.col("under", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(3.0, 0.0), align: .Center }) { mut v =>
                 v.decorative()
                 let name = v.style(ui.Style { color: .Some(ink), font })
-                v.text_box("name", if shown == "" { app.label.clone() } else { shown.clone() }, if tall > font.line_height { .Hug } else { .Fill }, .Fixed { pt: tall }, name)
+                if shown == "" {
+                    v.text_box("name", app.label, if tall > font.line_height { .Hug } else { .Fill }, .Fixed { pt: tall }, name)
+                } else {
+                    v.text_box("name", shown, if tall > font.line_height { .Hug } else { .Fill }, .Fixed { pt: tall }, name)
+                }
             }
         }
     }

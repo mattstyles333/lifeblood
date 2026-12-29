@@ -20,28 +20,27 @@ const SPOT: f32 = 10.0
 /// A tile's id says its plate and where it lies (`Plates.kt`).
 priv fn plate_of(id: u32) -> u32 { (id - 1) >> 20 }
 
-priv fn spot_of(tiles: Vec<next.Tile>) -> Option<next.Tile> {
-    for t in tiles { if plate_of(t.id) == PLATES { return .Some(t) } }
-    .None
-}
-
-pub fn draw(c: next.Ctx, mut v: ui.View<next.apps.Msg>, tiles: Vec<next.Tile>) {
+pub fn draw(c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
     let k = next.arcs.scale(c) / SCALE
     v.stack("plates", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.decorative()
         let plain = v.style(ui.Style {})
+        let spot: Option<next.Tile> = .None
         // The widest first: each lies under the one inside it.
         for down: u32 in 0..PLATES {
             let plate = PLATES - 1 - down
-            for t in tiles {
-                if plate_of(t.id) != plate { continue }
+            for i in 0..c.plates.count() {
+                let .Some(t) = c.plates.tile_at(i) else { continue }
+                let at = plate_of(t.id)
+                if down == 0 && at == PLATES && spot.is_none() { spot = .Some(t) }
+                if at != plate { continue }
                 v.col_ix(t.id.to_u64(), ui.Box { w: .Fixed { pt: t.w * k }, h: .Fixed { pt: t.h * k } }) { mut v =>
                     v.image_styled("image", ui.Size { w: t.w * k, h: t.h * k }, t.image, plain)
                 }
             }
         }
         if !c.look.calm {
-            if spot_of(tiles) is .Some(spot) {
+            if spot is .Some(spot) {
                 let wide = SPOT * next.arcs.scale(c)
                 for j: u64 in 0..4 * 11 {
                     v.col_ix(j, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: wide } }) { mut v =>

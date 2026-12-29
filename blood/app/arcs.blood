@@ -144,11 +144,10 @@ priv fn letter_of(c: next.Ctx, page: u64) -> Option<u64> {
 pub fn draw(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
     let top = c.top + next.GAP
     v.stack("arcs", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        let tiles = c.plates.tiles()
-        if !tiles.is_empty() {
+        if c.plates.any() {
             // Plates of dark stuff want black behind them, up over the status bar.
             v.col("dim", ui.Box { w: .Fill, h: .Fixed { pt: c.height + 40.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 1.0)) }) }) { mut _v => () }
-            next.plates.draw(c, mut v, tiles)
+            next.plates.draw(c, mut v)
         } else {
             // His wall is lit too brightly for small words: it is dimmed behind the wheel.
             if c.look.stage is .World {

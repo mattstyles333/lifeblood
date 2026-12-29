@@ -73,6 +73,18 @@ pub fn Icons.tile(s: Icons, id: u32) -> Option<Tile> {
     .Some(Tile { id, image: kept.image, w: kept.w.to_f32(), h: kept.h.to_f32() })
 }
 
+/// The number of pictures in the batch, refused ones included.
+pub fn Icons.count(s: Icons) -> u64 { s.known.len() }
+
+/// The `i`th picture in the batch's order, or none if it was refused.
+pub fn Icons.tile_at(s: Icons, i: u64) -> Option<Tile> {
+    let keys = s.known.keys_view()
+    let kept = s.known.values_view()
+    if i >= keys.len() { return .None }
+    if kept[i].image.is_none() { return .None }
+    .Some(Tile { id: keys[i], image: kept[i].image, w: kept[i].w.to_f32(), h: kept[i].h.to_f32() })
+}
+
 /// Every picture that arrived, in no order.
 pub fn Icons.tiles(s: Icons) -> Vec<Tile> {
     let list: Vec<Tile> = []
