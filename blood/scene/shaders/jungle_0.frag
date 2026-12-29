@@ -1,4 +1,5 @@
 #version 450
+#extension GL_EXT_control_flow_attributes : require
 #extension GL_GOOGLE_include_directive : require
 #include "stage.glsl"
 #include "jungle_atlas.glsl"
@@ -59,6 +60,35 @@ float hung(float y) {
 vec2 hung(vec2 p) { return vec2(p.x, hung(p.y)); }
 
 // Leaf i as it stands now, premultiplied; `p` in art pixels.
+
+// Front-leaf exclusion boxes, inclusive, in art pixels (`p` before leaf()).
+// Derivation: take each leaf's RECT after its edge reflections in leaf() --
+// a left/top edge folds to [-size, +size], a right edge (x + w > 1079) folds
+// to [x, x + 2w] -- widen by 32 px on every side, then undo leaf()'s shifts:
+// leaves 2 and 3 drop by 300 px on lower y (max shift), and leaf 0 hangs, so
+// its lower y is 2*(-973-32)-300 = -2310 (inverting hung() at max shift).
+// 32 px covers lean + turn rotation (worst case <= 14.0 px on leaf 3) and
+// float rounding, leaving >= 18 px spare. Recalculate if RECT, PIVOT, LEAN,
+// SWING, fold thresholds, leaf order/count or the 300 px shift/hang change.
+const vec2 FRONT_LO[7] = vec2[](
+    vec2( 384.0, -2310.0),
+    vec2( 526.0,   708.0),
+    vec2(-454.0,  -794.0),
+    vec2( 753.0,  -724.0),
+    vec2( 256.0,   954.0),
+    vec2(-488.0,   767.0),
+    vec2(-524.0,   651.0)
+);
+const vec2 FRONT_HI[7] = vec2[](
+    vec2( 712.0,  1005.0),
+    vec2( 894.0,  1235.0),
+    vec2( 454.0,   494.0),
+    vec2(1407.0,   424.0),
+    vec2(1904.0,  1579.0),
+    vec2( 488.0,  1355.0),
+    vec2( 524.0,  1193.0)
+);
+
 vec4 leaf(int i, vec2 p) {
     if (i == 0) p.y = hung(p.y);
     else if (i == 2 || i == 3) p.y += max(f.own[0].x, 0.0);
@@ -127,7 +157,7 @@ float written(int slot, vec2 p) {
 float time_ink(vec2 p) {
     if (f.clock.z <= 0.0 || p.y < 250.0 || p.y > 900.0) return 0.0;
     float ink = 0.0;
-    for (int i = 0; i < 4; i++)
+    [[dont_unroll]] for (int i = 0; i < 4; i++)
         if (abs(p.x - SLOT[i]) < 135.0) ink = max(ink, written(i, p));
     for (int i = 0; i < 2; i++)
         ink = max(ink, clamp((27.0 - length(p - vec2(540.0, i == 0 ? 526.0 : 660.0))) / f.own[0].y + 0.5, 0.0, 1.0));
@@ -247,7 +277,8 @@ void main() {
 
     vec4 front = vec4(0.0); // nearest first, so what is hidden is not read
     for (int i = LAYERS - 1; i >= 0 && front.a < 0.995; i--)
-        front += leaf(i, p) * (1.0 - front.a) * (i == 0 ? 1.0 - ink : 1.0); // the vine passes behind the time
+        if (all(lessThanEqual(FRONT_LO[i], p)) && all(lessThanEqual(p, FRONT_HI[i])))
+            front += leaf(i, p) * (1.0 - front.a) * (i == 0 ? 1.0 - ink : 1.0); // the vine passes behind the time
     // the figures keep their own light under the moon's and the sun's grade below
     float lit = ink * (1.0 - front.a);
     c = front.rgb + c * (1.0 - front.a);
