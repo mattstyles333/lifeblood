@@ -144,8 +144,8 @@ pub fn picture_id(c: next.Ctx, cell: ui.Id, app: next.AppRow) -> ui.Id {
 
 pub fn first(label: str) -> str {
     if label.len() == 0 { return "?" }
-    let (_, step) = ui.utf8_scalar(std.bytes.of_str(label).view_of(), 0, label.len())
-    label[0..step]
+    let at = std.text.decode_char(label, 0)
+    label[0..at.len]
 }
 
 /// What was just hidden, with the way back. It stays until answered: nothing here runs out while someone reads it.
