@@ -90,11 +90,48 @@ pub struct State {
     pub asked: u64 = 0
     /// Every workout was asked for.
     pub all: bool = false
+    /// Cached invariant strings and bounds, rebuilt on `read()` and range changes.
+    pub head_date: str = ""
+    pub night_meta: str = ""
+    pub night_totals: str = ""
+    pub night_below: str = ""
+    pub night_said: str = ""
+    pub night_said_plain: str = ""
+    pub cached_top: f32 = 420.0
+    pub cached_has_sleep: bool = false
+    pub sleep_said: str = ""
+    pub wait_text: str = ""
+    pub none_text: str = ""
+    pub goal_hours: str = ""
+    pub more_text: str = ""
+    pub tile_said: Vec<str> = []
+}
+
+priv fn sync_range(mut s: State) {
+    let h = s.now
+    let range = if s.asked != 0 { s.asked } else { h.range }
+    s.cached_top = tallest(s.nights, range, h.goal)
+    s.cached_has_sleep = tallest(s.nights, range, 0) != 0.0
+    let marks = if marked(s.nights, range) { " A tick is a night in bed on time." } else { "" }
+    s.sleep_said = "Sleep each night, last $range days. ${spoken(h.sleepSummary)}. Goal ${spoken(duration(h.goal))}.${missing(empty_nights(s.nights, range), "night")}$marks"
+    s.wait_text = "Reading $range days"
+    s.none_text = "No sleep recorded in these $range days. Wear your watch or band to bed."
+    s.goal_hours = if h.goal % 60 == 0 { "${h.goal / 60}h" } else { duration(h.goal) }
+    s.more_text = if h.workouts.len() > 4 { "Show ${h.workouts.len() - 4} more" } else { "" }
+    let no_series: Vec<i64> = []
+    let tile_said: Vec<str> = []
+    for tile in h.tiles {
+        let values = s.series.get_view(tile.label) ?? no_series
+        tile_said.push(series_said(tile.label, values, range))
+    }
+    s.tile_said = move tile_said
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.HEALTH { return false }
     let .Some(got) = next.decode<Slice>(data) else { return true }
+    let parts = got.heading.split(" · ")
+    s.head_date = if parts.len() == 2 { parts[1].clone() } else { "" }
     if got.state == "ready" {
         // Older days are kept by their date, so a new day after midnight moves them along.
         let keep: u64 = 0
@@ -112,13 +149,39 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         s.series = move series
         s.dates = longer(s.dates, got.dates, had, keep)
         if got.range == s.asked { s.asked = 0 }
+        if got.night is .Some(n) && n.from != "" {
+            let rest = n.meta.split(" · ")
+            let line = ""
+            for i in 1..rest.len() {
+                if line != "" { line.push(" · ") }
+                line.push(rest[i])
+            }
+            let totals = stage_totals(n.stages)
+            let below = if totals == "" { "No stages recorded" } else { totals.clone() }
+            let said = "Last night, ${n.from} to ${n.to}, ${spoken(n.title)} asleep against a goal of ${spoken(duration(got.goal))}.${stages_said(n.stages)}"
+            s.night_meta = move line
+            s.night_totals = move totals
+            s.night_below = "${n.from} to ${n.to} · $below"
+            s.night_said_plain = "$said No record of how the night went."
+            s.night_said = move said
+        } else {
+            s.night_meta = ""
+            s.night_totals = ""
+            s.night_below = ""
+            s.night_said = ""
+            s.night_said_plain = ""
+        }
+        s.now = move got
+        sync_range(mut s)
     } else {
         s.nights.clear()
         s.dates.clear()
         s.series.clear()
+        s.tile_said.clear()
+        s.cached_has_sleep = false
         s.asked = 0
+        s.now = move got
     }
-    s.now = move got
     true
 }
 
@@ -141,7 +204,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     v.scroll("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.stack("sheet", ui.Box { w: .Fill, h: .Hug, min_h: c.height - c.top }) { mut v =>
             v.col("all", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, pad: ui.Insets { left: pad, top: kit.HEAD_TOP, right: pad, bottom: c.bottom + 32.0 } }) { mut v =>
-                head(mut v, c, h)
+                head(mut v, c, s)
                 v.col("body", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap * 2.0 }) { mut v =>
                     if h.state == "ready" {
                         ready(mut v, s, c)
@@ -159,18 +222,17 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn head<Msg>(mut v: ui.View<Msg>, c: next.Ctx, h: Slice) {
-    let parts = h.heading.split(" · ")
+priv fn head<Msg>(mut v: ui.View<Msg>, c: next.Ctx, s: State) {
     // At large text the date goes under the name, which would otherwise break inside its word.
     if large(c) {
         v.col("head", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap }) { mut v =>
             kit.heading(mut v, c.look, "name", .Title, "Health")
-            if parts.len() == 2 { kit.text(mut v, c.look, "date", .Meta, parts[1], .Soft) }
+            if s.head_date != "" { kit.text(mut v, c.look, "date", .Meta, s.head_date, .Soft) }
         }
     } else {
         v.row("head", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, align: .Center }) { mut v =>
             kit.heading(mut v, c.look, "name", .Title, "Health")
-            if parts.len() == 2 { kit.text_end(mut v, c.look, "date", .Meta, parts[1], .Soft) }
+            if s.head_date != "" { kit.text_end(mut v, c.look, "date", .Meta, s.head_date, .Soft) }
         }
     }
 }
@@ -201,24 +263,24 @@ priv fn ready(mut v: ui.View<Msg>, s: State, c: next.Ctx) {
             kit.button(mut v, c.look, "again", "Try again", .Quiet, .Refresh, .Hug)
         }
     }
-    night(mut v, s, c, wide)
+    let quiet = v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, c.look.body.face) })
+    night(mut v, s, c, wide, quiet)
     let span = v.spring("span", range.to_f32(), c.look.r#move)
-    let top = v.spring("top", tallest(s.nights, range, h.goal), c.look.r#move)
+    let top = v.spring("top", s.cached_top, c.look.r#move)
     v.col("nights", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap * 0.75 }) { mut v =>
         kit.text(mut v, c.look, "title", .Title, "Sleep")
-        kit.tabs(mut v, c.look, "range", ["7 days", "30 days"], if range == 30 { 1 } else { 0 }, |at| Msg.Range { at })
-        if s.asked != 0 && tallest(s.nights, range, 0) == 0.0 {
-            kit.text(mut v, c.look, "wait", .Body, "Reading $range days", .Soft)
-        } else if tallest(s.nights, range, 0) == 0.0 {
-            kit.text(mut v, c.look, "none", .Body, "No sleep recorded in these $range days. Wear your watch or band to bed.", .Soft)
+        let range_labels: [str; 2] = ["7 days", "30 days"]
+        kit.tabs(mut v, c.look, "range", range_labels, if range == 30 { 1 } else { 0 }, |at| Msg.Range { at })
+        if s.asked != 0 && !s.cached_has_sleep {
+            kit.text(mut v, c.look, "wait", .Body, s.wait_text, .Soft)
+        } else if !s.cached_has_sleep {
+            kit.text(mut v, c.look, "none", .Body, s.none_text, .Soft)
         } else {
-            let marks = if marked(s.nights, range) { " A tick is a night in bed on time." } else { "" }
-            let said = "Sleep each night, last $range days. ${spoken(h.sleepSummary)}. Goal ${spoken(duration(h.goal))}.${missing(empty_nights(s.nights, range), "night")}$marks"
             kit.text(mut v, c.look, "summary", .Body, h.sleepSummary, .Soft)
-            nights(mut v, c, s.nights, Frame { wide: wide - axis(c.look), span, top, goal: h.goal }, said)
+            nights(mut v, c, s.nights, Frame { wide: wide - axis(c.look), span, top, goal: h.goal }, s.goal_hours, s.sleep_said, quiet)
         }
     }
-    tiles(mut v, s, c, range, span, wide)
+    tiles(mut v, s, c, range, span, wide, quiet)
     workouts(mut v, s, c)
     body(mut v, c, h)
     v.col("foot", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
@@ -241,7 +303,7 @@ priv fn foot_buttons(mut v: ui.View<Msg>, c: next.Ctx, h: Slice) {
 }
 
 /// Last night: the page's one big thing, on no panel.
-priv fn night<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, wide: f32) {
+priv fn night<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, wide: f32, quiet: ui.StyleId) {
     let h = s.now
     let .Some(n) = h.night else { return }
     let asleep: u64 = 0
@@ -262,24 +324,15 @@ priv fn night<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, wide: f32) {
             let up = std.num.min<f32>(1.3, wide / (f.size_pt * 0.6 * n.title.len().to_f32() + 1.0))
             v.text_box("asleep", n.title, .Fill, .Hug, v.style(ui.Style { color: .Some(c.look.ink), font: ui.Font { scale: f.scale * up, size_pt: f.size_pt * up, line_height: f.line_height * up, ..f } }))
             // The two times are under the drawing's ends, so the line here leaves them out.
-            let rest = n.meta.split(" · ")
-            let line = ""
-            for i in 1..rest.len() {
-                if line != "" { line.push(" · ") }
-                line.push(rest[i])
-            }
-            kit.text(mut v, c.look, "meta", .Meta, line, .Soft)
+            kit.text(mut v, c.look, "meta", .Meta, s.night_meta, .Soft)
         }
-        let said = "Last night, ${n.from} to ${n.to}, ${spoken(n.title)} asleep against a goal of ${spoken(duration(h.goal))}.${stages_said(n.stages)}"
         if n.phases.is_empty() || n.span == 0 {
-            plain(mut v, c, asleep, h.goal, wide, "$said No record of how the night went.")
+            plain(mut v, c, asleep, h.goal, wide, s.night_said_plain, quiet)
             // Stage totals can come without the times they happened.
-            let totals = stage_totals(n.stages)
-            let below = if totals == "" { "No stages recorded" } else { totals }
-            kit.text(mut v, c.look, "nostages", .Meta, "${n.from} to ${n.to} · $below", .Soft)
+            kit.text(mut v, c.look, "nostages", .Meta, s.night_below, .Soft)
         } else {
-            phases(mut v, c, n, wide, said)
-            kit.text(mut v, c.look, "totals", .Meta, stage_totals(n.stages), .Soft)
+            phases(mut v, c, n, wide, s.night_said, quiet)
+            kit.text(mut v, c.look, "totals", .Meta, s.night_totals, .Soft)
         }
     }
 }
@@ -304,7 +357,7 @@ priv fn stages_said(stages: Vec<Stage>) -> str {
 }
 
 /// Steps, heart, HRV and exercise as one quiet list: the words, then the days.
-priv fn tiles<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, range: u64, span: f32, wide: f32) {
+priv fn tiles<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, range: u64, span: f32, wide: f32, quiet: ui.StyleId) {
     let all = s.now.tiles
     if all.is_empty() { return }
     let tall = large(c)
@@ -315,16 +368,16 @@ priv fn tiles<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, range: u64, span:
         for i in 0..all.len() {
             let tile = all[i]
             let values = s.series.get_view(tile.label) ?? no_series
-            let said = series_said(tile.label, values, range)
+            let said = if i < s.tile_said.len() { s.tile_said[i] } else { "" }
             if tall {
                 v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
                     reading(mut v, c, tile)
-                    trend(mut v, c, values, tile.bars, chart, span, range, said)
+                    trend(mut v, c, values, tile.bars, chart, span, range, said, quiet)
                 }
             } else {
                 v.row_ix(i, ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, align: .Center }) { mut v =>
                     v.col("words", ui.Box { w: .Fixed { pt: words }, h: .Hug }) { mut v => reading(mut v, c, tile) }
-                    v.col("days", ui.Box { w: .Fill, h: .Hug }) { mut v => trend(mut v, c, values, tile.bars, chart, span, range, said) }
+                    v.col("days", ui.Box { w: .Fill, h: .Hug }) { mut v => trend(mut v, c, values, tile.bars, chart, span, range, said, quiet) }
                 }
             }
         }
@@ -364,7 +417,7 @@ priv fn workouts(mut v: ui.View<Msg>, s: State, c: next.Ctx) {
             }
         }
         if shown < h.workouts.len() {
-            v.col("more", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v => kit.button(mut v, c.look, "all", "Show ${h.workouts.len() - shown} more", .Quiet, .All, .Hug) }
+            v.col("more", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v => kit.button(mut v, c.look, "all", s.more_text, .Quiet, .All, .Hug) }
         }
         if h.more && s.all { kit.text(mut v, c.look, "cut", .Meta, "Older workouts are in Health Connect.", .Soft) }
     }
@@ -398,6 +451,7 @@ pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: 
             let days: u64 = if at == 1 { 30 } else { 7 }
             if days == (if s.asked != 0 { s.asked } else { s.now.range }) { return }
             s.asked = days
+            sync_range(mut s)
             out.send(.HealthRange { days })
         }
         .Refresh => if !s.now.refreshing { out.send(.HealthRefresh) }
