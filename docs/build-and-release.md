@@ -35,6 +35,14 @@ R8 cannot see what native code looks up by name, so `app/proguard-rules.pro` kee
 ELF and the zip, every looked-up method still in the dex, one HOME activity and the version. CI runs it on every PR (with
 a key made for the run) and `release.yml` before publishing. A new native lookup goes into its list.
 
+### Blood checks and Bandage
+
+Blood's checks stay the authority on types, ownership and effects; Bandage 0.3.0 adds fast static checks beside them in
+CI (`bandage .`, `bandage lint .`) and locally. Run `blood check .` and `blood lint .` in `blood/` and `blood/scene/`,
+and the same pair with `bandage` in each workspace (`blood/bandage.toml`, `blood/scene/bandage.toml`). Before deleting a
+symbol use `bandage trace --cut <symbol>`; preview safe lint fixes with `bandage lint --fix --dry-run .`. CI downloads
+the SHA-256-pinned `bandage-linux-x86_64.tar.gz` from the `v0.3.0` release.
+
 ### Raising Blood
 
 Do all of it in one change, from the repo root, on a tree that already holds every branch meant to ship with it. `OLD` is
@@ -55,6 +63,8 @@ git grep -l "${OLD//./\\.}" | xargs sed -i "s/${OLD//./\\.}/$NEW/g"
 ```
 
 - The `git grep` also finds this section and any history that names `OLD`: put those back.
+- `blood/scene` is its own workspace (`blood/scene/workspace.blood`, `members: ["."]` with `toolchain`): the `git grep` +
+  `sed` updates its `toolchain` too, and `blood/scene/package.blood` carries no `toolchain` field (root-only).
 - `.github/actions/blood/action.yml`: set `BLOOD_SHA256` to the linux-x86_64 archive's, from the release's `SHA256SUMS.txt`.
 - The rewrite skips local members under `pkg/`; this repo has none, so the two runs above cover it. Read its notes for
   what it can't change, such as a new variant in an exhaustive `match`.

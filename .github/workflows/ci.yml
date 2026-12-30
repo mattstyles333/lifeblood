@@ -136,3 +136,38 @@ jobs:
           name: opagent-next-debug
           path: next/build/outputs/apk/debug/next-debug.apk
           if-no-files-found: error
+
+  # Bandage: fast static checks (dead code, bugs, duplication, lint) beside Blood's own checks. Additive; the Gradle builds stay as they are.
+  bandage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BANDAGE_VERSION: v0.3.0
+      BANDAGE_SHA256: 4636d90674c002607208c80a74270d73a7b91409bac55cf9865ee30db2a3e6b3
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install bandage
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/bandage-linux-x86_64.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/anveld-dev/bandage/releases/download/$BANDAGE_VERSION/bandage-linux-x86_64.tar.gz"
+          echo "$BANDAGE_SHA256  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/bandage"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bandage"
+          echo "$RUNNER_TEMP/bandage" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bandage/bandage" --version
+
+      - name: Bandage app/core/kit
+        run: |
+          set -euo pipefail
+          cd blood
+          bandage .
+          bandage lint .
+
+      - name: Bandage scene
+        run: |
+          set -euo pipefail
+          cd blood/scene
+          bandage .
+          bandage lint .

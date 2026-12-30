@@ -277,7 +277,7 @@ priv fn great(whole: u64, through: f32, w: f32, h: f32) -> Orb {
 /// Where the top of the great world of pass `whole`, centred at `x` and `r` across, comes to on Home: high in the free
 /// room, and with a question under its words. Coming lines and the quote have its night behind them instead
 /// (`word_light` in shaders/voyage_0.frag).
-priv fn rises_to(k: Voyage, b: Boards, whole: u64, x: f32, r: f32, w: f32, h: f32) -> f32 {
+priv fn rises_to(b: Boards, whole: u64, x: f32, r: f32, w: f32, h: f32) -> f32 {
     let began = std.num.max((whole.to_f64() - 0.37) * GREAT_PASS / 86400.0, 0.0).to_u64()
     let d = picked(began, 11u32)
     let free = h * (0.405 + 0.030 * chance(d.wrapping_add(2u32)) + 0.010 * chance(picked(whole, 1u32).wrapping_add(3u32)))
@@ -343,7 +343,7 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs
         now.here = smoothstep(0.0, 0.12, turn)
     }
     // As high as the words let it: on Home it rises into the free room, and comes down only for what is written.
-    now.y += (rises_to(k, b, whole, now.x, now.r, w, h) + now.r - now.y) * home * turn
+    now.y += (rises_to(b, whole, now.x, now.r, w, h) + now.r - now.y) * home * turn
     orbs[n] = now
     n += 1
     if turn < 1.0 {

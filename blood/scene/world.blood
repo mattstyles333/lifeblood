@@ -22,6 +22,7 @@ pub const DEEP: u32 = 10
 pub const SHORE: u32 = 11
 pub const DESERT: u32 = 12
 pub const JUNGLE: u32 = 13
+// bandage-ignore-next-line unused-const -- mirrors SCENE_VOLCANO = 14 in host/scene.h
 pub const VOLCANO: u32 = 14
 pub const BLACK_ICE: u32 = 15
 pub const NIXIE: u32 = 16

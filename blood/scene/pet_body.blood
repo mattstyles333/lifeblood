@@ -3,6 +3,7 @@
 /// of ground for his shadow. Units are his half width; his feet stand on 0.
 namespace scene
 
+// bandage-ignore-next-line unused-const -- mirrors parts[64] in shaders/pet.glsl and host/pet.c
 pub const PET_PARTS: u32 = 64
 /// The most of them that are not tubes, which leaves the last places to tubes.
 priv const PET_MOST: u64 = 62
@@ -401,7 +402,6 @@ fn pet_quiet(kind: u32) -> math.Vec3 {
 
 /// A small keyboard held low in front, narrow enough to leave the feet in sight at its ends.
 fn pet_desk(mut l: PetList, c: [f32; 34], t: f32) {
-    let one = math.Vec3.ONE
     let desk = c[CH_DESK]
     if desk <= 0.02 { return }
     let drop = (desk - 1.0) * 0.35
