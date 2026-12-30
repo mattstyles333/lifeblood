@@ -100,19 +100,8 @@ fn hive_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
 
 fn hive_bake(seed: u32, mut rgba: [u8]) {}
 
-priv fn hive_figure(digits: u32, i: u32) -> f32 { std.num.min((digits >> (12u32 - 4u32 * i)) & 15u32, 15u32).to_f32() }
-
-priv fn hive_four(digits: u32) -> V4 {
-    V4 {
-        x: hive_figure(digits, 0)
-        y: hive_figure(digits, 1)
-        z: hive_figure(digits, 2)
-        w: hive_figure(digits, 3)
-    }
-}
-
 priv fn hive_through(h: Hive, i: u32, still: bool) -> f32 {
-    if still || hive_figure(h.now, i) == hive_figure(h.before, i) { return 1.0 }
+    if still || digits_figure(h.now, i) == digits_figure(h.before, i) { return 1.0 }
     std.num.min(h.since / HIVE_CHANGE, 1.0)
 }
 
@@ -161,8 +150,8 @@ fn Hive.frame(h: Hive, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     // Before the first step of a waking scene nothing here has heard the time: it is the interface's, as it stands.
     let asleep = h.awake <= 0.0
     let now = if asleep { b.told.digits } else { h.now }
-    out.own[2] = hive_four(now)
-    out.own[3] = hive_four(if asleep { now } else { h.before })
+    out.own[2] = digits_four(now)
+    out.own[3] = digits_four(if asleep { now } else { h.before })
     let still = calm || asleep
     out.own[4] = V4 {
         x: hive_through(h, 0, still)

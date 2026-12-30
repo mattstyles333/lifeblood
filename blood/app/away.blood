@@ -332,7 +332,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let worded = false
         if found is .Some(f) {
             if !apart {
-                group(mut v, c, a, said, name, f, std.num.max<f32>(at.x, 0.0), roll, wide, Shown { n, red_down, beads, label, font, before, under: at.under })
+                group(mut v, c, said, name, f, std.num.max<f32>(at.x, 0.0), roll, wide, Shown { n, red_down, beads, label, font, before, under: at.under })
                 named = true
                 taken = true
                 worded = true
@@ -361,7 +361,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
                 let high = small.line_height * rows
                 let mid = c.height - c.bottom - c.away_room.mark_up
                 if fit(c, edge, short, mid - high * 0.5, high, true) is .Some(f) {
-                    group(mut v, c, a, text, name, f, edge, roll, short, Shown { n: 0, red_down: 0, beads: 0.0, label: short, font: small, before: false, under: false })
+                    group(mut v, c, text, name, f, edge, roll, short, Shown { n: 0, red_down: 0, beads: 0.0, label: short, font: small, before: false, under: false })
                     named = true
                     taken = true
                 }
@@ -371,7 +371,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         if apart && n > 0 {
             if found is .Some(f) {
                 v.stack("laid", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                    group(mut v, c, a, "", if named { "" } else { name.clone() }, f, std.num.max<f32>(at.x, 0.0), roll, beads, Shown { n, red_down, beads, label: 0.0, font, before: false, under: false })
+                    group(mut v, c, "", if named { "" } else { name.clone() }, f, std.num.max<f32>(at.x, 0.0), roll, beads, Shown { n, red_down, beads, label: 0.0, font, before: false, under: false })
                 }
                 named = true
                 taken = true
@@ -393,7 +393,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
             let mid = c.height - c.bottom - c.away_room.mark_up
             let f = Fit { top: mid - (BEAD + 3.0) * 0.5, hit: mid - kit.TOUCH * 0.5, tall: kit.TOUCH }
             let red = held && !him_on || a.finished == 0
-            group(mut v, c, a, "", name, f, edge, roll, BEAD, Shown { n: 1, red_down: if red { 1 } else { 0 }, beads: BEAD, label: 0.0, font, before: false, under: false })
+            group(mut v, c, "", name, f, edge, roll, BEAD, Shown { n: 1, red_down: if red { 1 } else { 0 }, beads: BEAD, label: 0.0, font, before: false, under: false })
         }
     }
 }
@@ -413,7 +413,7 @@ priv fn press(mut v: ui.View<next.lines.Msg>, look: kit.Look, label: str) {
 
 /// The beads and their words in their touch box, at least a finger wide where no line is in the way. `name` is what a
 /// screen reader hears; "" leaves the box to a finger alone.
-priv fn group(mut v: ui.View<next.lines.Msg>, c: next.Ctx, a: Slice, said: str, name: str, f: Fit, x: f32, roll: f32, wide: f32, s: Shown) {
+priv fn group(mut v: ui.View<next.lines.Msg>, c: next.Ctx, said: str, name: str, f: Fit, x: f32, roll: f32, wide: f32, s: Shown) {
     let look = c.look
     let (left, across) = beside(c, x, wide, f.hit, f.tall)
     v.col("group", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: left + roll, top: f.hit } }) { mut v =>

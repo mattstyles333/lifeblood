@@ -392,16 +392,16 @@ pub fn letter_line<Msg>(mut v: ui.View<Msg>, c: next.Ctx, move none: Msg) {
         if flat(c) {
             // Over the plain look's sheet the veils are the sheet's own colour (`frame.draw_sheet`).
             let solid = (if c.look.stage is .Plain { c.look.panel } else { c.look.under() }).with_alpha(1.0)
-            let none = solid.with_alpha(0.0)
+            let veil_end = solid.with_alpha(0.0)
             let pad = ui.Insets.xy(1.0, 0.0)
             v.col("low", ui.Box { w: .Fill, h: .Hug, pad }) { mut v =>
                 v.decorative()
-                v.rect("veil", ui.Box { w: .Fill, h: .Fixed { pt: VEIL }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: none, to: solid, vertical: true }) }) })
+                v.rect("veil", ui.Box { w: .Fill, h: .Fixed { pt: VEIL }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: veil_end, to: solid, vertical: true }) }) })
             }
             // Not over Strand's ribbon, where the rows go by themselves.
             if c.look.stage is .Plain { v.col("high", ui.Box { w: .Fill, h: .Hug, pad }) { mut v =>
                 v.decorative()
-                v.rect("veil", ui.Box { w: .Fill, h: .Fixed { pt: VEIL }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: solid, to: none, vertical: true }) }) })
+                v.rect("veil", ui.Box { w: .Fill, h: .Fixed { pt: VEIL }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: solid, to: veil_end, vertical: true }) }) })
             } }
         }
         // Under the letter the list is at.

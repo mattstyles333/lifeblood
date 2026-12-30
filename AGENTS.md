@@ -82,6 +82,11 @@ APK, and the same for Opagent Next in a second job; no tests.
 An APK (not the fast check) needs Blood 0.0.28 and the NDK: `app/` carries the Blood home too, arm64 only, and compiles
 `next/`'s sources beside its own. A build proves nothing on its own: read the diff.
 
+Blood's own checks stay as they are and are additive with Bandage 0.3.0 (fast static checks; it does not replace `blood
+check` or `blood lint`): in `blood/` (`blood/bandage.toml`) and `blood/scene/` (`blood/scene/bandage.toml`; its own
+`blood/scene/workspace.blood`) run `bandage .` and `bandage lint .` beside `blood check .` and `blood lint .`. Use
+`bandage trace --cut <symbol>` before deleting a symbol and `bandage lint --fix --dry-run .` to preview safe lint fixes.
+
 ## Ship
 
 Lifeblood is `app/` of branch `feat/opagent-3` (package `com.lifeblood.launcher`). Bump `versionCode` / `versionName` in

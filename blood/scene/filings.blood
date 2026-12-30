@@ -93,19 +93,8 @@ fn filings_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
 
 fn filings_bake(seed: u32, mut rgba: [u8]) {}
 
-priv fn filings_figure(digits: u32, i: u32) -> f32 { std.num.min((digits >> (12u32 - 4u32 * i)) & 15u32, 15u32).to_f32() }
-
-priv fn filings_four(digits: u32) -> V4 {
-    V4 {
-        x: filings_figure(digits, 0)
-        y: filings_figure(digits, 1)
-        z: filings_figure(digits, 2)
-        w: filings_figure(digits, 3)
-    }
-}
-
 priv fn filings_through(k: Filings, i: u32, still: bool) -> f32 {
-    if still || filings_figure(k.now, i) == filings_figure(k.before, i) { return 1.0 }
+    if still || digits_figure(k.now, i) == digits_figure(k.before, i) { return 1.0 }
     std.num.min(k.since / CHANGE, 1.0)
 }
 
@@ -127,8 +116,8 @@ fn Filings.frame(k: Filings, state: State, b: Boards, pet: Actor, mut out: Stage
     // Before the first step of a waking scene nothing here has heard the time: it is the interface's, as it stands.
     let asleep = k.awake <= 0.0
     let now = if asleep { b.told.digits } else { k.now }
-    out.own[2] = filings_four(now)
-    out.own[3] = filings_four(if asleep { now } else { k.before })
+    out.own[2] = digits_four(now)
+    out.own[3] = digits_four(if asleep { now } else { k.before })
     let still = calm || asleep
     out.own[4] = V4 {
         x: filings_through(k, 0, still)

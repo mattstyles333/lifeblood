@@ -104,8 +104,6 @@ priv fn layered(mut sum: [f32], seed: u32, xs: [f32], ys: [f32], first: u32) {
 
 priv fn byte(v: f32) -> u8 { (std.num.clamp(v, 0.0, 1.0) * 255.0).to_u32().to_u8() }
 
-priv fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
-
 /// Channel `c` of the noise tile at (x, y), one unit a whole tile, smoothed between texels.
 priv fn tile(t: [u8], x: f32, y: f32, c: u64) -> f32 {
     let px = (x - x.floor()) * 512.0

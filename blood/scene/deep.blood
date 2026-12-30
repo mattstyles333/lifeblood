@@ -30,6 +30,7 @@ pub const DEEP_TEX_W: u64 = 1024
 /// The rows `deep_bake` fills; under them the host unpacks `deep_art.bin` (tools/deep_pack.py): four arms of
 /// 1024 x 256, then the rock's colour and normal, and the arms
 /// out of focus.
+// bandage-ignore-next-line unused-const -- layout contract cited by host/stage.c:141
 pub const DEEP_ART_ROW: u64 = 576
 pub const DEEP_TEX_H: u64 = 2176
 priv const DEEP_POINTS: u64 = 48
@@ -443,7 +444,6 @@ priv fn deep_pair(mut rgba: [u8], x: u64, y: u64, a: f32, b: f32) {
 priv fn deep_bake_strokes(seed: u32, mut rgba: [u8]) {
     for g in 0..DEEP_GLYPHS {
         let lengths = [0.0f32; 3]
-        let closed = [0u32; 3]
         for s in 0..DEEP_STROKES {
             let x = [0.0f32; 16]
             let y = [0.0f32; 16]
@@ -471,7 +471,6 @@ priv fn deep_bake_strokes(seed: u32, mut rgba: [u8]) {
             }
             let length = far[steps]
             lengths[s] = length
-            closed[s] = if round { 1u32 } else { 0u32 }
             let j: u64 = 1
             for i in 0..DEEP_POINTS {
                 let want = length * i.to_f32() / (DEEP_POINTS - 1).to_f32()

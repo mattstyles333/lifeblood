@@ -374,7 +374,6 @@ priv fn small(c: next.Ctx, mut v: ui.View<Msg>, key: str, label: str, move msg: 
     v.button_box(key, label, .Hug, .Fixed { pt: std.num.max<f32>(48.0, c.look.pt(14.0) + 24.0) }, style, move msg)
 }
 
-/// `kit.field`'s look, as the editor takes it.
 priv fn field(c: next.Ctx, mut v: ui.View<Msg>, name: str, label: str) {
     let l = c.look
     let edge = l.ink.with_alpha(0.42 * ui.clamp01(l.edge_w * 3.0))
@@ -460,7 +459,7 @@ priv fn list(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 
 /// The room of rows that aren't declared.
 priv fn room(mut v: ui.View<Msg>, key: str, h: f32) {
-    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: h } }) { mut v => }
+    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: h } }) { mut _v => }
 }
 
 priv fn waiting(s: State, c: next.Ctx, mut v: ui.View<Msg>, settled: f32) {

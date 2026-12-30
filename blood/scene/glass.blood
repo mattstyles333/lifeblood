@@ -4,9 +4,12 @@
 /// The host paints `glass_back` over the whole picture (the light below), then `glass` over the box around the form.
 namespace scene
 
+// bandage-ignore-next-line unused-const -- mirrors lamps[6] in shaders/glass.glsl
 const LAMPS: u32 = 6
+// bandage-ignore-next-line unused-const -- mirrors sheets[5] in shaders/glass.glsl
 const SHEETS: u32 = 5
 /// An array's length must be written out, so these are repeated in the structs below.
+// bandage-ignore-next-line unused-const -- mirrors sweeps[2] in shaders/glass.glsl
 const SWEEPS: u32 = 2
 const CARRIED: u32 = 8
 

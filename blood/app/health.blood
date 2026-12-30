@@ -320,8 +320,8 @@ priv fn night<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, wide: f32, quiet:
             kit.text(mut v, c.look, "when", .Meta, "Last night", .Soft)
             let f = c.look.font(.Display)
             // A large face takes less than the full step up, so that the time stays on one line.
-            let wide = std.num.max<f32>(c.width - 2.0 * c.look.page_pad, 1.0)
-            let up = std.num.min<f32>(1.3, wide / (f.size_pt * 0.6 * n.title.len().to_f32() + 1.0))
+            let line_wide = std.num.max<f32>(c.width - 2.0 * c.look.page_pad, 1.0)
+            let up = std.num.min<f32>(1.3, line_wide / (f.size_pt * 0.6 * n.title.len().to_f32() + 1.0))
             v.text_box("asleep", n.title, .Fill, .Hug, v.style(ui.Style { color: .Some(c.look.ink), font: ui.Font { scale: f.scale * up, size_pt: f.size_pt * up, line_height: f.line_height * up, ..f } }))
             // The two times are under the drawing's ends, so the line here leaves them out.
             kit.text(mut v, c.look, "meta", .Meta, s.night_meta, .Soft)

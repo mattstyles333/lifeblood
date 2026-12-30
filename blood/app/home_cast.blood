@@ -128,15 +128,6 @@ priv fn date_fit<Msg>(mut v: ui.View<Msg>, c: next.Ctx, words: str) -> ui.Font {
     if long <= wide(c) { font } else { scaled(font, std.num.max<f32>(font.size_pt * wide(c) / long, 15.0)) }
 }
 
-/// The date and the ringer's word.
-priv fn date(c: next.Ctx) -> str {
-    match c.model.home.ringer {
-        "vibrate" => "${c.model.line} · Vibrate"
-        "silent" => "${c.model.line} · Silent"
-        _ => c.model.line.clone()
-    }
-}
-
 /// The room playback.blood takes here: it closes up when it has nothing to show.
 priv fn playback(c: next.Ctx) -> f32 {
     let home = c.model.home
@@ -344,7 +335,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
 pub fn dated(mut v: ui.View<next.home.Msg>, c: next.Ctx, pad: ui.Insets) {
     let look = c.look
     let silent = c.model.home.ringer == "silent"
-    let date = date(c)
+    let date = next.home.dated(c)
     let font = date_fit(mut v, c, date)
     v.col("date", ui.Box { w: .Fill, h: .Hug, pad, gap: look.gap }) { mut v =>
         let ink = if silent { look.soft } else { look.ink }

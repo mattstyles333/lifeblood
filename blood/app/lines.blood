@@ -287,12 +287,12 @@ priv fn quiet(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line) {
 }
 
 /// The quote steps back for a line that needs the owner, and for any line once text is large.
-priv fn quote_wanted_shown(s: State, c: next.Ctx, shown: ShownLines) -> bool {
+priv fn quote_wanted_shown(c: next.Ctx, shown: ShownLines) -> bool {
     let needs = shown.n > 0 && c.model.home.lines[shown.at[0]].kind == NEEDS_OWNER
     !needs && (shown.n == 0 || scale(c) <= 1.3)
 }
 
-pub fn quote_wanted(s: State, c: next.Ctx) -> bool { quote_wanted_shown(s, c, chosen(s, c)) }
+pub fn quote_wanted(s: State, c: next.Ctx) -> bool { quote_wanted_shown(c, chosen(s, c)) }
 
 /// Whether the quote's words and who said them stand in `room`, as `home.quote` sets them.
 priv fn quote_fits<Msg>(c: next.Ctx, mut v: ui.View<Msg>, room: f32) -> bool {
@@ -318,7 +318,7 @@ pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> ShownL
         let id = c.model.home.lines[at].id
         if w.rect_of(row_id(id)) is .Some(r) { if r.h > 0.0 && r.y + r.h <= floor + 0.5 { out.at[out.n] = at; out.n += 1 } }
     }
-    out.quote = !c.model.home.quote.is_empty() && quote_wanted_shown(s, c, picked) && (c.pet.top == 0.0 || c.pet.quote)
+    out.quote = !c.model.home.quote.is_empty() && quote_wanted_shown(c, picked) && (c.pet.top == 0.0 || c.pet.quote)
         && (if w.rect_of(quote_id()) is .Some(r) { r.h > 0.0 && r.y + r.h <= floor + 0.5 } else { false })
     out
 }

@@ -93,7 +93,6 @@ fn Web.frame(w: Web, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     // Before the first step of a waking scene nothing here has heard the time: it is the interface's, as it stands.
     let asleep = w.awake <= 0.0
     let day = 1.0 - std.num.clamp(out.shared.who.w, 0.0, 1.0)
-    let each = 1080.0 / std.num.max(out.shared.screen.x, 1.0)
     let box = out.shared.clock
     let wide = std.num.max(out.shared.screen.x, 1.0)
     let high = out.shared.screen.y

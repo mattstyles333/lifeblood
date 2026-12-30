@@ -443,22 +443,6 @@ pub fn tabs<Msg>(mut v: ui.View<Msg>, look: Look, key: str, labels: [str], activ
     }
 }
 
-/// A setting that is on or off, as wide as its page. The whole row is the target.
-pub fn switch<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bool, move msg: Msg) {
-    let id = hit_id(v, key)
-    v.stack(key, ui.Box { min_h: TOUCH + 8.0 }) { mut v =>
-        let press = held(mut v, look, id)
-        let at = v.spring("on", if on { 1.0 } else { 0.0 }, look.r#move)
-        press_target(mut v, look, label, press, look.corner_control, move msg)
-        v.describe_switch(on)
-        v.row("body", ui.Box { min_h: TOUCH + 8.0, gap: look.gap, align: .Center, pad: pads(0.0, 8.0) }) { mut v =>
-            v.decorative()
-            text(mut v, look, "label", .Body, label)
-            track(mut v, look, at, press)
-        }
-    }
-}
-
 /// The track and thumb of a switch, `at` of the way on.
 fn track<Msg>(mut v: ui.View<Msg>, look: Look, at: f32, press: f32) {
     let tall: f32 = 28.0
@@ -481,48 +465,6 @@ fn track<Msg>(mut v: ui.View<Msg>, look: Look, at: f32, press: f32) {
             radius: std.num.max<f32>(r - 4.0, 2.0)
         })
         v.rect("thumb", ui.Box { w: .Fixed { pt: long }, h: .Fixed { pt: side }, style: thumb })
-    }
-}
-
-/// The words of a stepper. `less` and `more` are what a screen reader calls its buttons, such as "Fewer reps".
-pub struct StepperWords { label: str, value: str, less: str, more: str }
-
-/// A number with a button on each side.
-pub fn stepper<Msg>(mut v: ui.View<Msg>, look: Look, key: str, words: StepperWords, move down: Msg, move up: Msg) {
-    v.row(key, ui.Box { gap: 8.0, align: .Center, min_h: TOUCH + 8.0 }) { mut v =>
-        text(mut v, look, "label", .Body, words.label)
-        step(mut v, look, "less", words.less, false, move down)
-        let st = text_style(mut v, look, .Number, look.ink, .Center)
-        v.text_box("value", words.value, .Fixed { pt: std.num.max<f32>(44.0, look.pt(look.number.size) * 2.0) }, .Hug, st)
-        step(mut v, look, "more", words.more, true, move up)
-    }
-}
-
-priv fn step<Msg>(mut v: ui.View<Msg>, l: Look, key: str, label: str, plus: bool, move msg: Msg) {
-    let id = hit_id(v, key)
-    v.stack(key, ui.Box.fixed(TOUCH, TOUCH)) { mut v =>
-        let press = held(mut v, l, id)
-        let f = fill_of(l, .Quiet, press)
-        let none = ui.Color.clear()
-        let st = v.style(ui.Style {
-            bg: .Some(f.bg), hover_bg: .Some(f.bg), pressed_bg: .Some(f.bg)
-            color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
-            border_w: f.edge_w, border: .Some(f.edge), hover_border: .Some(f.edge), pressed_border: .Some(f.edge)
-            radius: l.corner_control
-            font: ui.Font.sized(1.0, l.body.face)
-            scale: 1.0 - l.press_scale * press
-        })
-        v.button_box("hit", label, .Fill, .Fill, st, move msg)
-        let ink = l.ink
-        v.canvas_static("sign", ui.Size { w: TOUCH, h: TOUCH }) { mut c =>
-            let line = ui.canvas.StrokeStyle { width: 1.8, ink }
-            let mid = TOUCH * 0.5
-            let arm: f32 = 6.5
-            c.line(ui.canvas.Pt.new(mid - arm, mid), ui.canvas.Pt.new(mid + arm, mid), line)
-            if plus { c.line(ui.canvas.Pt.new(mid, mid - arm), ui.canvas.Pt.new(mid, mid + arm), line) }
-        }
-        v.decorative()
-        pane(mut v, l, l.corner_control, TOUCH, press)
     }
 }
 
@@ -562,32 +504,6 @@ pub fn empty<Msg>(mut v: ui.View<Msg>, look: Look, key: str, title: str, line: s
         let b = text_style(mut v, look, .Body, look.soft, .Center)
         v.text_box("line", line, .Fill, .Hug, b)
     }
-}
-
-/// The look of a text field, for `View.platform_field` and its relatives. `open` is true while it has the
-/// keyboard; `lines` is how many it shows.
-pub fn field<Msg>(mut v: ui.View<Msg>, look: Look, open: bool, lines: f32 = 1.0) -> ui.FieldSpec {
-    let edge = if open { look.ink } else { look.ink.with_alpha(edge_ink(look)) }
-    let fill = look.ink.with_alpha(quiet_wash(look) * if open { 1.6 } else { 1.0 })
-    // A clear field has its light inside the bottom edge. It can hold nothing, so the light is its own fill.
-    let inner: Option<ui.Gradient> = if look.edge_top < 0.01 {
-        .None
-    } else {
-        .Some(ui.Gradient { from: fill, to: look.ink.with_alpha(fill.a + 0.009 * look.edge_top), vertical: true })
-    }
-    let st = v.style(ui.Style {
-        bg: .Some(fill)
-        gradient: inner
-        border_w: if open { 1.5 } else { look.edge_w }
-        border: .Some(edge)
-        radius: look.corner_control
-        pad: pads(16.0, if lines > 1.0 { 14.0 } else { 0.0 })
-        color: .Some(faded(look, look.ink))
-        caret_ink: .Some(look.ink)
-        font: look.font(.Body)
-    })
-    let more = std.num.max<f32>(lines - 1.0, 0.0) * look.pt(look.body.size) * look.body.line
-    ui.FieldSpec { w: .Fill, h: .Fixed { pt: control_h(look, .Body) + more }, style: st }
 }
 
 /// The most arrivals that wait their turn. Later ones come with the last of these.

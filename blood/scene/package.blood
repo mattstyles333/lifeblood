@@ -2,7 +2,6 @@
 Package {
     name: "scene"
     entry: "scene.tick"
-    toolchain: "0.0.28"
     caps: []
     deps: [
         Dep { name: "math", source: .Blood }

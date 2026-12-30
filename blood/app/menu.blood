@@ -90,7 +90,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                                     for i in 0..n { line(c, mut v, i + 1, open, shown.items[i].label, .Shortcut { at: i }) }
                                     line(c, mut v, n + 1, open, "App info", .Info)
                                     line(c, mut v, n + 2, open, "Hide from home", .Hide)
-                                    slots(c, mut v, app.key, open)
+                                    slots(c, mut v, app.key)
                                 }
                             }
                         }
@@ -105,7 +105,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 const PLACE: f32 = 48.0
 
 /// The dock's places, to put this app in one of them.
-priv fn slots(c: next.Ctx, mut v: ui.View<Msg>, key: str, open: f32) {
+priv fn slots(c: next.Ctx, mut v: ui.View<Msg>, key: str) {
     let n = c.model.dock.len()
     if n == 0 { return }
     v.col("dock", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 4.0 } }) { mut v =>

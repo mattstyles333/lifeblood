@@ -4,6 +4,7 @@
 namespace scene
 
 /// What he is doing. Anything else counts as idle.
+// bandage-ignore-next-line unused-const -- mirrors OpagentPet.state 0 idle (Pet.kt IDLE and the PetInput default)
 pub const PET_IDLE: u32 = 0
 pub const PET_ASLEEP: u32 = 1
 pub const PET_WORKING: u32 = 2

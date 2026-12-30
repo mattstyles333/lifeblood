@@ -74,7 +74,6 @@ pub fn foot(c: next.Ctx) -> f32 {
 
 /// The room playback.blood gives the Silent hint, so that it stands on the lower wall where the quote does.
 pub fn hint_room(c: next.Ctx) -> f32 {
-    let home = c.model.home
     let below = next.dock.HEIGHT + foot(c) + room(if controls_up(c) { 1.0 } else { 0.0 }) + 8.0
     std.num.max<f32>(c.height - c.bottom - below - feet(c) - 0.015 * c.height - front_h(c, 0) - 12.0, 0.0)
 }
@@ -84,7 +83,6 @@ priv fn controls_up(c: next.Ctx) -> bool { c.model.home.music || c.model.home.me
 
 /// Where the lower wall ends, in the window.
 priv fn wall_end(c: next.Ctx) -> f32 {
-    let home = c.model.home
     let hint = if next.lines.hinted(c) { std.num.max<f32>(64.0, 2.0 * line_h(c.look, c.look.body) + 24.0) + 8.0 } else { 0.0f32 }
     // The 8 is the playback column's gap between its room and its foot.
     c.height - c.bottom - next.dock.HEIGHT - hint - room(if controls_up(c) { 1.0 } else { 0.0 }) - 8.0 - foot(c)

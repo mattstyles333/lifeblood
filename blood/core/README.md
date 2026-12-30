@@ -50,13 +50,12 @@ index.find(typed, mut found)                                  // on each key; ke
 let enter = found.top()                                       // `.None`: Enter searches Google
 ```
 
-- `found.hits` is best first, and `hit.row` is the app's place in `apps`. With nothing typed it is empty: use
-  `index.suggest(dock_keys, 16, mut rows)`.
+- `found.hits` is best first, and `hit.row` is the app's place in `apps`. With nothing typed it is empty.
 - `apps` must come in the phone's A-Z order, which `AppRepository` already gives. Blood has no copy of the phone's
   sorting rules, so apps that rank the same keep the order they came in.
 - `stamps` are the package's times from `Ranking.combinedLaunches`. If the phone sends its own sums instead, `score` is
   `Ranking.score`, and `last` is the latest open in the last 30 days.
-- Hidden apps are left out of `suggest` but `find` still finds them, as in the Kotlin app. Paused apps rank like any
+- Hidden apps are still found by `find`, as in the Kotlin app. Paused apps rank like any
   other, so `App` has no field for it.
 - While the Kotlin app is in use, a new everyday word goes in both `AppWords.kt` and `rank_words.blood`.
 

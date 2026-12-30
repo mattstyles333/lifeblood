@@ -1,0 +1,5 @@
+// Separate from ../workspace.blood so scene keeps its own dependencies and lockfile.
+Workspace {
+    members: ["."]
+    toolchain: "0.0.28"
+}
