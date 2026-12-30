@@ -61,12 +61,12 @@ pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>)   
   dropped on purpose, and never logged.
 - Nothing of a slice, a text or a command is ever logged.
 
-By hand, with Blood 0.0.26 and an Android NDK (`ANDROID_NDK_HOME`):
+By hand, with Blood 0.0.28 and an Android NDK (`ANDROID_NDK_HOME`):
 
 ```bash
-~/.blood/toolchains/v0.0.26/blood pkg fetch
-~/.blood/toolchains/v0.0.26/blood check .
-~/.blood/toolchains/v0.0.26/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
+~/.blood/toolchains/v0.0.28/blood pkg fetch
+~/.blood/toolchains/v0.0.28/blood check .
+~/.blood/toolchains/v0.0.28/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
 ```
 
 ## A picture on a desk
@@ -102,11 +102,11 @@ remake only those; "Day and night" shows `cast.webp`.
 
 ## Blood's own files
 
-Copied unchanged from github.com/anomalyco/blood at tag `v0.0.26` (commit `5e39bf1d`), under the MIT licence in
+Copied unchanged from github.com/anomalyco/blood at tag `v0.0.28` (commit `c3b7430d`), under the MIT licence in
 `LICENSE-blood`. A Blood manifest can't compile C from outside its own package, so they have to be here:
 
-- `android/` from `pkg/ui/android/` (`AndroidApp.h`, and `host/` without its tests, shader sources and `bootstrap_android.c`)
-- `ui_*.h` from `pkg/ui/`, `mac/ui_types.h` from `pkg/ui/mac/`
+- `android/` from `pkg/ui/android/` (`AndroidApp.h`, and `host/` including `a11y_announce.h`, without its tests, shader sources and `bootstrap_android.c`)
+- `ui_*.h` from `pkg/ui/` (including `ui_ime.h`), `mac/ui_types.h` from `pkg/ui/mac/`
 - `next/src/main/java/org/bloodlang/ui/` from `pkg/ui/android/java/`
 
 On the phone these split wrapped words into lines and set each as asked, so centred stays centred. Blood's Linux text
@@ -135,3 +135,6 @@ process began go with `scene.smoothness` as `ui_frames` and `ui_repeats` (with `
 (8 MiB). The pictures are in one buffer for both
 frame slots (`vk_ensure_pixels`), written after the GPU is idle, sized to the next MiB and shrunk once 4 MiB stands
 empty; Blood keeps a copy in each slot's buffer, doubles it and never gives it back.
+
+`drawn.c` also adapts `BloodView.event`: since 0.0.28 it carries a trailing `jboolean a11y`, so `next_view_event` takes and
+forwards it, and the JNI registration uses `(JIIIIJ[B[ZZZ)I`.
