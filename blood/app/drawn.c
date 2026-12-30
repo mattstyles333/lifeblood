@@ -54,11 +54,11 @@ static uint64_t frame_period(uint64_t vsync) {
 }
 
 static jint next_view_event(JNIEnv *env, jclass cls, jlong token, jint kind, jint mods, jint a, jint b, jlong time_ns,
-                            jbyteArray text, jbooleanArray live, jboolean reduced) {
-    if (kind != BLOOD_ANDROID_EV_TICK) return view_event(env, cls, token, kind, mods, a, b, time_ns, text, live, reduced);
+                            jbyteArray text, jbooleanArray live, jboolean reduced, jboolean a11y) {
+    if (kind != BLOOD_ANDROID_EV_TICK) return view_event(env, cls, token, kind, mods, a, b, time_ns, text, live, reduced, a11y);
     const uint64_t vsync = (uint64_t)time_ns, period = frame_period(vsync);
     handed_ns = 0;
-    const jint flags = view_event(env, cls, token, kind, mods, a, b, time_ns, text, live, reduced);
+    const jint flags = view_event(env, cls, token, kind, mods, a, b, time_ns, text, live, reduced, a11y);
     if (handed_ns > vsync) {
         const uint64_t took = handed_ns - vsync;
         next_meter_add(0, took > period, (uint32_t)(took / 1000));
@@ -72,7 +72,7 @@ int32_t blood_android_register_view(uint64_t java_vm) {
     JNIEnv *env = NULL;
     if (answer != JNI_VERSION_1_6 || (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return answer;
     jclass type = (*env)->FindClass(env, "org/bloodlang/ui/BloodView");
-    static const JNINativeMethod methods[] = { { "event", "(JIIIIJ[B[ZZ)I", (void *)next_view_event } };
+    static const JNINativeMethod methods[] = { { "event", "(JIIIIJ[B[ZZZ)I", (void *)next_view_event } };
     // Without it the host's own stays, and only the meter is missing.
     if (type) (*env)->RegisterNatives(env, type, methods, 1);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);

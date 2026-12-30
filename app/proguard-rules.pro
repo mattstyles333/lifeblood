@@ -33,3 +33,6 @@
 -keep class com.folio.launcher.next.Scene {
     native <methods>;
 }
+-keep class com.folio.launcher.next.SceneFigures {
+    native <methods>;
+}
