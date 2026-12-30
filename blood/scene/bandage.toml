@@ -1,5 +1,5 @@
 # Bandage settings for the standalone Lifeblood 3D scene package.
-# Generated data files are produced by tools/{cast,workshop,web}_bake.py ("Do not edit").
+# Generated data files are produced by tools/{cast_bake,workshop_bake,web_pack}.py ("Do not edit").
 # Package entry scene.tick and all 55 @export C-ABI/JNI symbols are live roots automatically.
 ignore = ["cast_data.blood", "workshop_data.blood", "web_data.blood"]
 
