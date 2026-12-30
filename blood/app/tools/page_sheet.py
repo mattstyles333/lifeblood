@@ -108,7 +108,6 @@ def build(scene):
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.android", source: .Blood, allow_ffi: true },
-        Dep { name: "ui.tokens", source: .Blood },
         Dep { name: "motion", source: .Blood },
         Dep { name: "kit", source: .Path { path: "../kit" } },
         Dep { name: "core", source: .Path { path: "../core" } },

@@ -1,0 +1,7 @@
+# Bandage settings for the Lifeblood app/core/kit Blood workspace.
+# closed_world stays true: package entry next.load and all 10 @export JNI/C-ABI
+# symbols in app/app.blood are live roots automatically.
+layers = ["next", "kit", "core"]
+
+[rules]
+missing-suppression-reason = "warn"

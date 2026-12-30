@@ -107,7 +107,7 @@ pub fn Ranked.remember(mut r: Ranked, opens: std.Map<str, Vec<i64>>, s: Slice) {
     for i in 0..r.apps.len() {
         let key = r.apps[i].key
         let package = "${key[0..key.find("/") ?? key.len()]}"
-        if opens.get_view(package) is .Some(stamps) { r.index.set_opens(i.to_u32(), core.opens_of(stamps.clone(), s.now, s.today)) }
+        if opens.get_view(package) is .Some(stamps) { r.index.set_opens(i.to_u32(), core.opens_of(stamps, s.now, s.today)) }
     }
     let picks: Vec<(str, str)> = []
     for k in s.picks.keys_view() {

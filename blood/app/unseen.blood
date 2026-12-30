@@ -14,10 +14,9 @@ fn hold_unseen(mut w: ui.Scene<Msg>, finger: bool, mut scrolls: u64) {
     scrolls = w.eph.scroll_clock
     for i in 0..w.slab.v.decl.canvases.len() {
         let rec = w.slab.v.decl.canvases[i]
-        let drifts = false
-        for j in rec.from.to_u64()..rec.to.to_u64() {
-            if !(w.slab.v.decl.drift[j] is ui.canvas.Drift.Still) { drifts = true; break }
-        }
+        let drifts = for j in rec.from.to_u64()..rec.to.to_u64() {
+            if !(w.slab.v.decl.drift[j] is ui.canvas.Drift.Still) { break true }
+        } else { false }
         if drifts && still { drifts = in_sight(w, i) }
         w.slab.v.decl.canvases[i].drifts = drifts
     }

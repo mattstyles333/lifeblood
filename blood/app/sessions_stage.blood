@@ -255,8 +255,8 @@ priv fn answers(mut v: ui.View<next.sessions.Msg>, c: next.Ctx, first: next.sess
 }
 
 /// The words of one row, and the mark that goes with them. `sessions.row` draws the press, swipe and Undo round this.
-pub fn words(mut v: ui.View<next.sessions.Msg>, look: kit.Look, r: next.sessions.Row, tone: kit.Tone, lead: bool, live: bool) {
-    let look = shelved(look)
+pub fn words(mut v: ui.View<next.sessions.Msg>, base: kit.Look, r: next.sessions.Row, tone: kit.Tone, lead: bool, live: bool) {
+    let look = shelved(base)
     // A failed one has the empty mark of one that is done, and says so.
     let mark = if live { "mark_working" } else if tone is .Accent { "mark_ask" } else { "mark_done" }
     let inset = next.sessions.INSET

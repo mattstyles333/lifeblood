@@ -6,10 +6,6 @@ const ROW: f32 = 58.0
 const MARK: f32 = 44.0
 /// How tall the line that listens is.
 const LINE: f32 = 56.0
-/// How much of a light look's own ground lies over its scene: as little as every word keeps 4.5:1 over the darkest of
-/// what shows. In Strand that is the ribbon; in Workshop the plain wall just before the lamps come on.
-const PAPER: f32 = 0.42
-const PAPER_STRAND: f32 = 0.32
 /// Under this much room for the results, the places lose their words.
 const LOW: f32 = 150.0
 
@@ -19,9 +15,6 @@ priv fn dressed(c: next.Ctx) -> kit.Look {
     let look = c.look
     look
 }
-
-/// Android's text size as a factor.
-priv fn scale(c: next.Ctx) -> f32 { std.num.max<f32>(1.0, c.look.pt(100.0) / 100.0) }
 
 /// The line height, over the size, for words that wrap: under what the face itself needs, wrapped lines are dropped
 /// without a word, and Cast's face needs more than the others.
@@ -151,9 +144,6 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     // Over a scene it is clear: the theme stays, softened by the frame's panel, and the frame takes the pages' words
     // away. Its alpha is how far Search has risen. Without a scene it is the look's own ground.
     let scene = c.model.look.scene
-    // Paper is the exception: what shows through turns it grey, so a light look lays its own ground over the scene. Most
-    // of it: the paper stays as on its Home, and what stands on it goes quiet.
-    let paper = if look.stage is .Strand { PAPER_STRAND } else { PAPER }
     let under = if !scene { look.ground } else if look.stage is .Place { look.ground.with_alpha(look.at.search_dark) } else { ui.Color.clear() }
     let ground = v.style(ui.Style { bg: .Some(under), transition: .Snap })
     v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })

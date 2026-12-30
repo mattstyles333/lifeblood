@@ -109,8 +109,6 @@ pub enum Leaving { Layer { rank: u64 }, Sheet, Screen, Inner, Page }
 pub const GAP: f32 = 8.0
 /// Over this much of its way up the sheet's ground and apps appear.
 const APPEAR: f32 = 56.0
-/// Drawn below the sheet's end, for when it is pulled too far.
-const SPARE: f32 = 200.0
 /// How far a finished Back preview goes: a layer shrinks, the sheet sinks, a page moves over.
 /// The pet on his own page: how near the pager is before he comes in, and his height, most and least, as parts of the
 /// window's.
@@ -1434,7 +1432,7 @@ pub fn Frame.hold(mut f: Frame, code: i32, data: [u8]) {
     if code == SESSIONS || code == SETTINGS || code == CLOCK || code == PET {
         for i in 0..f.held.len() {
             if f.held[i].code == code {
-                try { let _gone = f.held.remove(i)? } catch { std.NotFound { .. } => () }
+                try { let _gone = f.held.remove(i)? } catch { std.NotFound { .. } => break }
                 break
             }
         }

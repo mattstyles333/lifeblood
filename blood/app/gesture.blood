@@ -1,5 +1,5 @@
 /// The numbers behind the gestures, each named once, and the small machines that need no window: which way a finger goes,
-/// how fast it goes, taps in a row, a hold to approve, and whether the app sheet ends closed or full.
+/// how fast it goes, taps in a row, and whether the app sheet ends closed or full.
 /// Distances are points, speeds points a second.
 namespace next.gesture
 
@@ -25,19 +25,16 @@ pub const LIST_HANDOFF: f32 = 350.0 / 3.0
 pub const PAGE_TURN: f32 = 0.5
 pub const PAGE_FLICK: f32 = 400.0
 
-/// Print swipe: this share of the width, or this far and this fast.
-pub const PRINT_SHARE: f32 = 0.18
-pub const PRINT_FAR: f32 = 48.0
+/// A flick faster than this answers or dismisses a session ticket.
 pub const PRINT_FAST: f32 = 900.0 / 3.0
 
 /// Swiping an icon away: this share of the width or this fast, to the right only.
 pub const HIDE_SHARE: f32 = 0.38
 pub const HIDE_FAST: f32 = 900.0 / 3.0
 
-/// Swiping a ticket to answer it: this share of the width; the drag stops at `ANSWER_MOST`; the undo stays `UNDO_MS`.
+/// Swiping a ticket to answer it: this share of the width; the drag stops at `ANSWER_MOST`.
 pub const ANSWER_SHARE: f32 = 0.36
 pub const ANSWER_MOST: f32 = 0.50
-pub const UNDO_MS: u64 = 3000
 
 /// Hold to peek, then slide up this far to open.
 pub const PEEK_OPEN: f32 = 72.0
@@ -47,11 +44,7 @@ pub const PEEK_GROW: f32 = 0.05
 pub const SHEET_GROW: f32 = 0.04
 /// The most the peek card rises with the finger: the room above it.
 pub const PEEK_RISE: f32 = 24.0
-pub const PEEK_IN_MS: u64 = 150
-pub const PEEK_OUT_MS: u64 = 100
 
-/// Hold to approve for this long, without leaving the slop.
-pub const APPROVE_MS: u64 = 800
 /// The docket ignores a tap beside it for this long after it rises, so the tap that opened it can't close it.
 pub const EARLY_TAP_MS: u64 = 350
 
@@ -59,7 +52,6 @@ pub const EARLY_TAP_MS: u64 = 350
 pub const TAP_MS: u64 = 300
 /// How far apart taps in a row may land.
 pub const TAP_NEAR: f32 = 48.0
-pub const RINGER_REVEAL_MS: u64 = 580
 
 /// Damping 0.88 and stiffness 400, as Blood writes it: a duration of 2π/√400 and 1 - 0.88 of bounce.
 pub const SHEET: motion.Spring = motion.Spring { duration: 0.314, bounce: 0.12 }
@@ -158,41 +150,6 @@ pub fn Taps.tick(mut s: Taps, now_ns: u64) -> Row {
 
 pub fn Taps.waiting(s: Taps) -> bool { s.count > 0 }
 pub fn Taps.forget(mut s: Taps) { s.count = 0 }
-
-/// A press held to approve something. It is told every place the finger was, and once it has left the slop it can't be
-/// taken up again: coming back is not holding still. `done` answers true once.
-@derive(Copy)
-pub struct Approve {
-    pub since: u64 = 0
-    pub x: f32 = 0.0
-    pub y: f32 = 0.0
-    pub live: bool = false
-}
-
-pub fn Approve.begin(mut s: Approve, x: f32, y: f32, t_ns: u64) {
-    s = Approve { since: t_ns, x, y, live: true }
-}
-
-pub fn Approve.sample(mut s: Approve, x: f32, y: f32) {
-    let dx = x - s.x
-    let dy = y - s.y
-    if !(dx * dx + dy * dy <= SLOP * SLOP) { s.live = false }
-}
-
-pub fn Approve.cancel(mut s: Approve) { s.live = false }
-pub fn Approve.holding(s: Approve) -> bool { s.live }
-
-/// 0 to 1, for the ring that fills.
-pub fn Approve.filled(s: Approve, now_ns: u64) -> f32 {
-    if !s.live || now_ns <= s.since { return 0.0 }
-    std.num.min<f32>(1.0, (now_ns - s.since).to_f32() / (APPROVE_MS * MS).to_f32())
-}
-
-pub fn Approve.done(mut s: Approve, now_ns: u64) -> bool {
-    if !s.live || now_ns < s.since + APPROVE_MS * MS { return false }
-    s.live = false
-    true
-}
 
 /// Whether a sideways swipe that let go at `dx` with speed `v` did it.
 pub fn swiped(dx: f32, v: f32, width: f32, share: f32, fast: f32) -> bool {

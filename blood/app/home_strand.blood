@@ -61,13 +61,6 @@ pub fn head_foot(c: next.Ctx) -> f32 {
 /// His height, as a part of the window's.
 pub fn pet_tall(c: next.Ctx) -> f32 { BLOODY_TALL }
 
-/// An ask is up, which the words beside him must keep.
-pub fn asked(c: next.Ctx) -> bool {
-    let found = false
-    for i in 0..c.model.home.lines.len() { if c.model.home.lines[i].kind == "session" { found = true } }
-    found
-}
-
 /// The top of the pet's room.
 pub fn pet_top(c: next.Ctx) -> f32 { c.height * (FEET - pet_tall(c)) }
 

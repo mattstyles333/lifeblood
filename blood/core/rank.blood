@@ -157,8 +157,7 @@ pub fn Found.top(found: Found) -> Option<u32> {
 pub fn Hit.is_sure(hit: Hit) -> bool { hit.remembered || (hit.kind != .Fuzzy && hit.kind != .Typo) }
 
 /// Fills `found.hits` with the apps `typed` finds, best first: the one picked for exactly this, others picked
-/// for a search that starts like this, then by kind, most used, and A-Z. Nothing typed finds nothing: see
-/// `suggest`.
+/// for a search that starts like this, then by kind, most used, and A-Z. Nothing typed finds nothing.
 pub fn Index.find(index: Index, typed: str, mut found: Found) {
     found.hits.clear()
     found.read(typed, index.most_words)
@@ -176,35 +175,6 @@ pub fn Index.find(index: Index, typed: str, mut found: Found) {
         })
     }
     found.hits.sort_by { a, b => a.order.cmp(b.order) }
-}
-
-/// Fills `rows` with what Search lists before anything is typed: the apps in the dock, then the most used that
-/// aren't hidden, at most `limit` in all.
-pub fn Index.suggest(index: Index, dock_keys: Vec<str>, limit: u64, mut rows: Vec<u32>) {
-    rows.clear()
-    for key in dock_keys {
-        if index.keys.get_view_str(key) is .Some(found) {
-            let row = found
-            if rows.len() < limit && !rows.contains(row) { rows.push(row) }
-        }
-    }
-    while rows.len() < limit {
-        let best: Option<u32> = .None
-        for i in 0..index.rows.len() {
-            let row = i.to_u32()
-            if index.rows[i].hidden || rows.contains(row) { continue }
-            let better = if best is .Some(b) {
-                more_used(index.rows[i].opens, index.rows[b.to_u64()].opens)
-            } else { true }
-            if better { best = .Some(row) }
-        }
-        let .Some(row) = best else { return }
-        rows.push(row)
-    }
-}
-
-priv fn more_used(a: Opens, b: Opens) -> bool {
-    a.score > b.score || (a.score == b.score && a.last > b.last)
 }
 
 /// Every reason to rank higher in one number, lowest first.

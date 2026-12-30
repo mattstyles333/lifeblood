@@ -85,15 +85,6 @@ pub fn Icons.tile_at(s: Icons, i: u64) -> Option<Tile> {
     .Some(Tile { id: keys[i], image: kept[i].image, w: kept[i].w.to_f32(), h: kept[i].h.to_f32() })
 }
 
-/// Every picture that arrived, in no order.
-pub fn Icons.tiles(s: Icons) -> Vec<Tile> {
-    let list: Vec<Tile> = []
-    for (id, kept) in s.known.entries() {
-        if !kept.image.is_none() { list.push(Tile { id, image: kept.image, w: kept.w.to_f32(), h: kept.h.to_f32() }) }
-    }
-    list
-}
-
 @derive(Copy)
 priv struct Entry { id: u32, w: u64, h: u64, at: u64 }
 
