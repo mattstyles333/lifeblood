@@ -22,7 +22,7 @@ import org.gradle.api.tasks.TaskProvider
 import org.gradle.process.ExecOperations
 
 /** The Blood compiler and Android NDK both apps' libraries are built with. CI installs the same two. */
-const val BLOOD_VERSION = "0.0.26"
+const val BLOOD_VERSION = "0.0.28"
 const val BLOOD_NDK = "30.0.16248370"
 
 /** Where `blood toolchain install` puts the pinned compiler, else a release unpacked by hand. */
