@@ -61,12 +61,12 @@ pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>)   
   dropped on purpose, and never logged.
 - Nothing of a slice, a text or a command is ever logged.
 
-By hand, with Blood 0.0.28 and an Android NDK (`ANDROID_NDK_HOME`):
+By hand, with Blood 0.0.30 and an Android NDK (`ANDROID_NDK_HOME`):
 
 ```bash
-~/.blood/toolchains/v0.0.28/blood pkg fetch
-~/.blood/toolchains/v0.0.28/blood check .
-~/.blood/toolchains/v0.0.28/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
+~/.blood/toolchains/v0.0.30/blood pkg fetch
+~/.blood/toolchains/v0.0.30/blood check .
+~/.blood/toolchains/v0.0.30/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
 ```
 
 ## A picture on a desk
@@ -90,8 +90,8 @@ tools/page_sheet.sh cast home --scene /path/to/worktree/blood/scene # another br
 
 It needs Python with Pillow and fontTools, Mesa's software Vulkan, what `../scene` needs for its desk build, and a kit
 in `~/.cache/opagent-desk` (`DESK_KIT`): wgpu-native and the desktop headers. On this host the first run copies it from
-`/tmp/opencode/kit`. It is not the phone: Blood's Linux text host sets wrapped lines left, has no tracking or
-equal-width digits, and draws other hinting; blur under panels is the scene's own; app icons are letters.
+`/tmp/opencode/kit`. It is not the phone: Blood's Linux text host has no tracking or equal-width digits and draws other
+hinting (it honours wrapped-line alignment as Android does); blur under panels is the scene's own; app icons are letters.
 
 ## The pictures in Settings > Look
 
@@ -102,7 +102,7 @@ remake only those; "Day and night" shows `cast.webp`.
 
 ## Blood's own files
 
-Copied unchanged from github.com/anomalyco/blood at tag `v0.0.28` (commit `c3b7430d`), under the MIT licence in
+Copied unchanged from github.com/anomalyco/blood at tag `v0.0.30` (commit `c28f09053cb2fdabfd3bd6ee6aa8222ad3614309`), under the MIT licence in
 `LICENSE-blood`. A Blood manifest can't compile C from outside its own package, so they have to be here:
 
 - `android/` from `pkg/ui/android/` (`AndroidApp.h`, and `host/` including `a11y_announce.h`, without its tests, shader sources and `bootstrap_android.c`)
@@ -110,7 +110,8 @@ Copied unchanged from github.com/anomalyco/blood at tag `v0.0.28` (commit `c3b74
 - `next/src/main/java/org/bloodlang/ui/` from `pkg/ui/android/java/`
 
 On the phone these split wrapped words into lines and set each as asked, so centred stays centred. Blood's Linux text
-host, which a desk drawing uses, sets every wrapped line left: don't change the kit for what only a desk drawing shows.
+host, which a desk drawing uses, honours wrapped-line alignment as Android does: don't change the kit for what only a desk
+drawing shows.
 
 Raising Blood means copying all of these again from the new tag, among other things: the steps are in
 `docs/build-and-release.md`, "Raising Blood".

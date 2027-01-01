@@ -378,7 +378,7 @@ AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists LAMPS
 LAMPS=3 build/render out.png     # Land with 3 working agents: a warm light each, going along the valley
 ```
 
-Needs Blood 0.0.28 at `~/.blood/toolchains/v0.0.28` or `~/.local/opt/blood-0.0.28` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
+Needs Blood 0.0.30 at `~/.blood/toolchains/v0.0.30` or `~/.local/opt/blood-0.0.30` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
 clang 19 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa's software one will do.
 
 ## What a frame of the land costs

@@ -138,7 +138,7 @@ pub fn Fields.text(f: Fields, name: str) -> str {
 }
 
 /// A field and how its keyboard looks. `docked` is for one in a box that rides on the keyboard: README.md. The frame adds them all once, in `Frame.new`.
-pub fn Fields.add(mut f: Fields, name: str, placeholder: str, keyboard: ui.android.Keyboard, action: ui.android.ReturnKey, docked: bool) {
+pub fn Fields.add(mut f: Fields, name: str, placeholder: str, keyboard: ui.Keyboard, action: ui.ReturnKey, docked: bool) {
     f.all.push(Field { name: name.clone(), editor: ui.android.Editor { placeholder: placeholder.clone(), keyboard, action, dock_to_ime: docked } })
 }
 
