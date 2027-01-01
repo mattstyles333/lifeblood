@@ -25,13 +25,13 @@ that way — a reflective `serializer(KType)` lookup needs new keep rules. `prof
 
 `app/` compiles `next/src/main` (shell, Blood's Java view, resources, fonts) beside its own sources, and `next/` still
 compiles `app/src/main`: folder lists, not a module dependency. Both APKs get `libnext.so` and `libopagent_scene.so` from
-the same task, `buildSrc/src/main/kotlin/BloodLibraries.kt`, so any APK build needs Blood 0.0.28 (at
-`~/.blood/toolchains/v0.0.28/blood`, at `~/.local/opt/blood-0.0.28/blood`, or `BLOOD_BIN`) and NDK 30.0.16248370; without them it stops. Compile and lint need
+the same task, `buildSrc/src/main/kotlin/BloodLibraries.kt`, so any APK build needs Blood 0.0.30 (at
+`~/.blood/toolchains/v0.0.30/blood`, at `~/.local/opt/blood-0.0.30/blood`, or `BLOOD_BIN`) and NDK 30.0.16248370; without them it stops. Compile and lint need
 neither. Lifeblood is arm64-v8a only. The manifest declares one of Next's activities, `ClassicActivity`; `MainActivity` is
 the Blood host and loads the libraries only on a Blood start, the default when the owner never chose a home.
 
 R8 cannot see what native code looks up by name, so `app/proguard-rules.pro` keeps `org.bloodlang.ui.**` whole and, of
-`com.folio.launcher.next`, only the `Bridge` and `Scene` members the libraries name. `.github/check-apk.sh <apk>` checks a release APK: both libraries, 16 KB pages in the
+`com.folio.launcher.next`, only the `Bridge`, `Scene` and `SceneFigures` members the libraries name. `.github/check-apk.sh <apk>` checks a release APK: both libraries, 16 KB pages in the
 ELF and the zip, every looked-up method still in the dex, one HOME activity and the version. CI runs it on every PR (with
 a key made for the run) and `release.yml` before publishing. A new native lookup goes into its list.
 

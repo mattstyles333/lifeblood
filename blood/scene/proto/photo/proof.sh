@@ -23,7 +23,7 @@ if [ ! -f "$out/bake/atlas.rgba" ] || [ $# -gt 0 ]; then
     [ -f "$out/bake/atlas.rgba" ] || { echo "proof.sh: the bake made no atlas" >&2; exit 1; }
 fi
 python3 -P "$here/proof.py" "$here/../.." "$out/scene" >/dev/null
-export PATH="$HOME/.blood/toolchains/v0.0.28:$HOME/.local/opt/blood-0.0.28:$PATH" BLOOD_CC="${BLOOD_CC:-$HOME/.local/opt/llvm-20/bin/clang}"
+export PATH="$HOME/.blood/toolchains/v0.0.30:$HOME/.local/opt/blood-0.0.30:$PATH" BLOOD_CC="${BLOOD_CC:-$HOME/.local/opt/llvm-20/bin/clang}"
 "$out/scene/tools/shaders.sh" cast
 "$out/scene/tools/build.sh" desk
 export PHOTO_ATLAS="$out/bake/atlas.rgba" KIND=4
